@@ -34,9 +34,10 @@
    PHONE FRAME SEQUENCES (sections[k].seqMobile — the reliable phone path)
        seqMobile: { base: 'assets/seq/t1/', count: 158, per: 10, cols: 5, ext: '.webp' }
      On phones a section with `seqMobile` plays from still frames drawn on a <canvas>
-     instead of a <video>: no autoplay/tap rules (iOS in-app webviews and Low Power Mode
-     refuse play() without a real tap) and no limit on concurrent decoders (iOS stalls
-     the later clips of a multi-clip chain). Frames come packed in sheets:
+     instead of a <video>: no autoplay/tap rules (the Claude app's iOS webview refused
+     play() without a real tap; other in-app browsers and Low Power Mode are expected to
+     do the same) and no limit on concurrent decoders (the later clips of a 5-clip chain
+     froze on an iPhone). If no sheet loads, the section falls back to its video. Frames come packed in sheets:
      base + 's<k>.webp' holds frames k*per … k*per+per-1, `cols` per row, left to right,
      top to bottom (pipeline.md §9 builds them). Every frame is shipped and drawn one at
      a time, never blended — blending two frames on a fast camera move reads as a ghost
@@ -281,7 +282,14 @@ function mountScrollWorld(container, config) {
           } else drawSeq(s, true);
           pump();
         };
-        im.onerror = () => { active--; pump(); };
+        im.onerror = () => {
+          active--;
+          // nothing loaded and nothing left to try (wrong base/count): fall back to video
+          if (!s.ready && active === 0 && next >= order.length && s.frames === frames) {
+            releaseSeq(s); s.seqM = null; loadClip(s); return;
+          }
+          pump();
+        };
         im.src = R(q.base + 's' + k + (q.ext || '.webp'));
       }
     };

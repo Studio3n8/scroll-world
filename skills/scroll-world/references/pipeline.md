@@ -15,7 +15,8 @@ NAMES="farm kitchen shop delivery plaza finale"   # <-- your section ids, in ord
 # DEFAULT backend: Monid pay-per-clip (§7 — gen_dive_monid/gen_conn_monid with
 # VRES=1080p|720p|480p instead of VOPTS). The gen_dive/gen_conn functions in §2/§4
 # below are the Higgsfield-credits FALLBACK (and the only home of kling3_0/mini).
-# Fixed-keyframe variant + MiniMax H3 (direct API, fl2v): §8. Phone frame sequences: §9.
+# Fixed-keyframe variant + MiniMax H3 (direct API, fl2v): §8 — H3 does NOT go through
+# $VMODEL; it has its own script there. Phone frame sequences: §9.
 VMODEL=seedance_2_0
 case "$VMODEL" in                                  # per-model flags + durations (bash 3.2 safe)
   kling3_0)          VOPTS="--mode std --sound off";          DIVE_DUR=10; CONN_DUR=5 ;;  # no --resolution param on Kling
@@ -303,7 +304,7 @@ Put all N+1 side by side in one contact sheet and get the user's OK on it — th
 *is* the storyboard and the last free moment to change a scene.
 
 ```bash
-# contact sheet for approval: k0..k5 in a 3x2 grid
+# contact sheet for approval: k0..k5 in a 3x2 grid (adjust tile= to your keyframe count)
 ffmpeg -v error -y -i "$WORK/k%d.png" -vf "scale=640:-2,tile=3x2:padding=8:color=black" \
   -frames:v 1 "$WORK/keyframes-sheet.jpg"
 ```
@@ -319,15 +320,24 @@ each, body ≤64 MB) — unlike Monid, inline is fine. No `prompt_optimizer` on 
 A returned `task_id` does **not** mean the images were accepted: follow the task to a
 terminal state. Tasks stay queryable for 7 days; download the result immediately.
 
+Reconstructed from the SPW95 notes (the build ran an equivalent script on the user's
+Mac; endpoint, body shape, `task.content.url` and status names are from MiniMax's v2 docs
+as read on 2026-12-14). POST once, then poll with retries; if the script dies after the
+POST, resume with `--task <id>` instead of re-running — a re-run pays again.
+
 ```python
 #!/usr/bin/env python3
-# gen_leg_h3.py  <prompt.txt> <first.png> <last.png> <seconds> <out.mp4> [2K|768P]
+# gen_leg_h3.py  <prompt.txt> <first.png> <last.png> <seconds> <out.mp4> [2K|768P] [--task ID]
 # Run as:  op run --env-file=.env -- python3 gen_leg_h3.py …
 # .env holds ONLY the reference, e.g.  MINIMAX_API_KEY=op://<vault>/<item>/credential
 # Never print, log or echo the key; it lives only in the Authorization header.
-import base64, json, os, sys, time, urllib.request
-prompt, first, last, secs, out = sys.argv[1:6]
-res = sys.argv[6] if len(sys.argv) > 6 else "2K"
+import base64, json, os, sys, time, urllib.error, urllib.request
+args = sys.argv[1:]
+tid = None
+if "--task" in args:
+    i = args.index("--task"); tid = args[i + 1]; del args[i:i + 2]
+prompt, first, last, secs, out = args[:5]
+res = args[5] if len(args) > 5 else "2K"
 API = "https://api.minimax.io"
 H = {"Authorization": "Bearer " + os.environ["MINIMAX_API_KEY"], "Content-Type": "application/json"}
 def uri(p): return "data:image/png;base64," + base64.b64encode(open(p, "rb").read()).decode()
@@ -335,14 +345,19 @@ def call(method, path, body=None):
     req = urllib.request.Request(API + path, method=method, headers=H,
                                  data=json.dumps(body).encode() if body else None)
     with urllib.request.urlopen(req, timeout=120) as r: return json.load(r)
-body = {"model": "MiniMax-H3", "resolution": res, "duration": int(secs), "generate_audio": False,
-        "content": [{"type": "text", "text": open(prompt).read()},
-                    {"type": "image_url", "image_url": {"url": uri(first)}, "role": "first_frame"},
-                    {"type": "image_url", "image_url": {"url": uri(last)}, "role": "last_frame"}]}
-tid = call("POST", "/v2/video_generation", body)["task_id"]
-print("task", tid, flush=True)
+if tid is None:
+    body = {"model": "MiniMax-H3", "resolution": res, "duration": int(secs), "generate_audio": False,
+            "content": [{"type": "text", "text": open(prompt).read()},
+                        {"type": "image_url", "image_url": {"url": uri(first)}, "role": "first_frame"},
+                        {"type": "image_url", "image_url": {"url": uri(last)}, "role": "last_frame"}]}
+    resp = call("POST", "/v2/video_generation", body)       # the only billed call — never retried
+    tid = resp.get("task_id")
+    if not tid: sys.exit("no task_id: " + json.dumps(resp)[:400])   # carries the error code
+print("task", tid, "(resume with --task", tid + ")", flush=True)
 while True:
-    t = call("GET", f"/v2/query/video_generation/{tid}")["task"]
+    try: t = call("GET", f"/v2/query/video_generation/{tid}")["task"]
+    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as e:
+        print("poll error, retrying:", type(e).__name__, flush=True); time.sleep(20); continue
     if t["status"] in ("succeeded", "failed", "cancelled"): break
     time.sleep(10)
 if t["status"] != "succeeded": sys.exit(f"{tid} {t['status']}: {json.dumps(t)[:400]}")
@@ -368,8 +383,8 @@ are at the machine. Nothing is billed until the POST goes through.
 pinned to the same keyframe by two different renders, so they are close but not identical:
 
 ```bash
-for i in 1 2 3 4; do j=$((i+1))
-  ffmpeg -v error -y -sseof -0.05 -i "$WORK/t$i.mp4" -frames:v 1 "$WORK/t${i}_last.png"
+for i in 1 2 3 4; do j=$((i+1))   # legs-1 seams; adjust to your leg count
+  ffmpeg -v error -y -sseof -0.15 -i "$WORK/t$i.mp4" -update 1 "$WORK/t${i}_last.png"
   ffmpeg -v error -y -i "$WORK/t$j.mp4" -frames:v 1 "$WORK/t${j}_first.png"
   python3 - "$WORK/t${i}_last.png" "$WORK/t${j}_first.png" <<'PY'
 import sys
@@ -382,28 +397,34 @@ PY
 done
 ```
 
-SPW95 measured 2.5–3.9 % mean absolute difference per seam: invisible at scroll speed
-with `crossfade: 0.04`. Above ~6 %, or any composition change (object moved, framing
-different), re-roll that leg with the same keyframes and prompt.
+On SPW95 this script measures 0.8–1.2 % on the four seams (the build itself reported
+2.5–3.9 % with a stricter comparison of the same frames): invisible at scroll speed with
+`crossfade: 0.04`. One build's calibration, not a law: re-roll on any composition change
+(object moved, framing different), and look hard above ~3 % with this script.
 
-**Encode** with §5 (desktop) and §9 (phone). Wire as architecture A: one section per
-leg, `connectors: []`, small `crossfade` (0.04 was enough for SPW95).
+**Encode** with §5 (desktop), adding `scale=1920:-2,` in front of the `unsharp` filter for
+2K sources (2560×1440 is too heavy to scrub; SPW95 used crf 22, §5's crf 20 is the rule),
+and §9 (phone). Wire as architecture A: one section per leg, `connectors: []`, small
+`crossfade` (0.04 was enough for SPW95).
 
 ## 9. Phone: frame sequences (the reliable phone path) + panning crop
 
-**Why.** On iOS a page with several scrubbed `<video>` elements is fragile: inside
-in-app webviews (the Claude app, Instagram, …) and in Low Power Mode `play()` only
-works after a *real* tap (touchend/pointerup/click, not touchstart), and iOS caps how many
-videos decode at once — SPW95's first phone build played the first legs and froze on the
-last two. Frame sequences on a `<canvas>` (engine `seqMobile`) have neither problem.
+**Why.** On iOS a page with several scrubbed `<video>` elements is fragile: in the Claude
+app's webview `play()` only worked after a *real* tap (touchend/pointerup/click, not
+touchstart) — other in-app browsers and Low Power Mode are expected to do the same — and
+iOS limits how many videos decode at once: SPW95's first phone build played the first
+legs and froze on the last two. Frame sequences on a `<canvas>` (engine `seqMobile`) have neither problem.
 Desktop keeps the video clips.
 
 **1. Portrait source.** Best: the native 9:16 chain (§6b, ask at Step 1.6 with its cost).
-Accepted stopgap (SPW95, approved by the user): a **panning 9:16 crop of the 16:9 leg**
-that follows the subject, start/end x-positions chosen per leg so each crop's last
-frame lines up with the next crop's first frame (same x at a seam):
+Stopgap, only with the user's explicit OK on each build (SPW95 accepted it): a **panning
+9:16 crop of the 16:9 leg** that follows the subject, start/end x-positions chosen per leg
+so each crop's last frame lines up with the next crop's first frame (same x at a seam).
+Run it as a `#!/bin/bash` script (`bash crop.sh`): zsh arrays are 1-indexed and would
+shift every value.
 
 ```bash
+#!/bin/bash
 # x positions as a fraction of the free width, start (A) and end (B) per leg.
 # Seam rule: B[i] == A[i+1], so the crops hand off at the same position.
 A=(0 0.94 0.50 0.50 0.55 0.60); B=(0 0.50 0.50 0.55 0.60 0.91)
@@ -432,19 +453,22 @@ for i in 1 2 3 4 5; do
 done
 ```
 
-SPW95 numbers: 24 fps, 158 frames per 6 s leg (192 for 8 s), 16–20 sheets per leg,
-45–380 KB per sheet, **13 MB of sheets for 32 s** vs 12 MB of `-m.mp4` — same weight,
-no decoder limits.
+SPW95 numbers: 24 fps; H3 returned 158 frames (6.6 s) for a 6 s request and 192 for 8 s,
+so always take `count` from ffprobe, never from the requested duration. 16–20 sheets per
+leg, 45–380 KB per sheet, **13 MB of sheets for 32 s** vs 12 MB of `-m.mp4` — same weight,
+no decoder limits. 540×960 frames are softer than the 720×1280 video on 3× screens; SPW95
+accepted that.
 
 **3. Wire** each section with `seqMobile: { base: 'assets/seq/t<i>/', count: <n>, per: 10, cols: 5 }`
 (the `count` printed above) next to its `clip`, `clipMobile`, `still`, `stillMobile`.
 
 **4. Preload behind a loading screen** (index-template.html): desktop downloads the
 clips, phones download the sheets, 3 at a time in flight order, as blobs handed to the
-engine through `resolve`. Progress is shown (SPW95: the magenta line drawing itself plus
-a percentage); after 9 s an «Enter now» button appears; on mount the first scene fades
-up from black. With everything in memory no leg can stall mid-scroll — this is what
-fixed «the last legs freeze» on desktop and phone alike.
+engine through `resolve`; the list is derived from the config. Progress is shown (SPW95:
+the magenta line drawing itself plus a percentage); after 9 s an «Enter now» button
+appears; on mount the first scene fades up from black. On phones, frame sequences plus
+the preload fixed «the last legs freeze»; on desktop the preload only removes mid-scroll
+loading. Keep full preload under ~40 MB (SKILL Step 7).
 
 **5. Phone copy.** Headline only, smaller (`clamp(1.35rem, 6.2vw, 1.75rem)`), eyebrow/body/
 tags hidden (template CSS) — on a portrait frame the full copy block covers the subject.

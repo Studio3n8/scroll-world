@@ -29,16 +29,19 @@
     #loader .ld-bar i { display: block; height: 100%; width: 0; background: var(--sw-accent); }
     #loader button { min-height: 44px; padding: 0 18px; cursor: pointer; }
     html.loading { overflow: hidden; }
-    /* After loading, the first scene fades up from black. */
+    /* After loading, the first scene fades up from black (dark themes; on a light
+       --sw-bg it rises from the page colour through a dark veil — drop `opacity`
+       below for a true black start, or drop this block). */
     #world .sw-stage { transition: opacity 1.8s cubic-bezier(.4,0,.2,1), filter 1.8s cubic-bezier(.4,0,.2,1); }
     html.from-black #world .sw-stage { opacity: 0; filter: brightness(0); }
     @media (prefers-reduced-motion: reduce) { #world .sw-stage { transition: opacity .3s; } }
   </style>
 </head>
 <body>
-  <div id="loader" role="status" aria-live="polite" aria-label="Loading">
-    <div class="ld-bar"><i id="ld-fill"></i></div>
-    <div id="ld-pct">0%</div>
+  <div id="loader">
+    <div class="ld-bar" id="ld-bar" role="progressbar" aria-label="Loading"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="ld-fill"></i></div>
+    <div id="ld-pct" aria-hidden="true">0%</div>
     <button id="ld-skip" type="button" hidden>Enter now</button>
   </div>
   <div id="top"></div>
@@ -46,9 +49,9 @@
 
   <script src="scrub-engine.js"></script>
   <script>
-    // Wrapped so the loading screen below can mount it once assets are in memory.
-    window.__swMount = (resolve) => mountScrollWorld(document.getElementById('world'), {
-      resolve,   // preloaded blob URLs; the engine fetches anything not in the map
+    // The config lives in one object so the loading screen below can derive its
+    // download list from it; `resolve` is added at mount time.
+    window.__swConfig = {
       brand: { name: 'BRAND', href: '#top' },
       cta: { label: 'Order now', href: '#finale' },
       hint: 'scroll to fly in',
@@ -96,44 +99,56 @@
         'assets/vid/conn1-m.mp4',
         // 'assets/vid/conn2-m.mp4', …
       ],
-    });
+    };
   </script>
   <script>
-    // Loading screen: fetch every asset the flight needs as a blob, show progress, then
-    // mount. Desktop preloads the clips; phones preload the frame sheets (or -m clips).
-    // After 9 s an "Enter now" button lets slow connections in (the engine then fetches
-    // whatever is still missing on its own).
+    // Loading screen: fetch what the flight needs as blobs, show progress, then mount.
+    // Desktop preloads clips + connectors; phones preload the frame sheets (seqMobile)
+    // or the -m clips. The list comes from __swConfig, so it can't drift from it.
+    // After 9 s an "Enter now" button lets slow connections in: downloads stop and the
+    // engine fetches whatever is missing on demand. Preload everything only up to
+    // ~40 MB; for heavier films keep the first 2-3 entries of `urls` (SKILL Step 7).
     {
-      const CLIPS = ['assets/vid/sceneA.mp4', 'assets/vid/conn1.mp4', 'assets/vid/finale.mp4'];
-      const PHONE = ['assets/vid/sceneA-m.mp4', 'assets/vid/conn1-m.mp4', 'assets/vid/finale-m.mp4'];
-      // with seqMobile, list the sheets instead: 'assets/seq/sceneA/s0.webp', … s15.webp, …
+      const C = window.__swConfig;
       const mobile = matchMedia('(hover: none) and (pointer: coarse)').matches || matchMedia('(max-width: 860px)').matches;
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const urls = reduce ? [] : (mobile ? PHONE : CLIPS);
+      const urls = [];
+      if (!reduce) (C.sections || []).forEach((s, i) => {
+        const q = s.seqMobile;
+        if (mobile && q) {
+          const per = q.per || 10;
+          for (let k = 0; k < Math.ceil(q.count / per); k++) urls.push(q.base + 's' + k + (q.ext || '.webp'));
+        } else if (s.clip) urls.push(mobile && s.clipMobile ? s.clipMobile : s.clip);
+        const c = (mobile && C.connectorsMobile && C.connectorsMobile[i]) || (C.connectors || [])[i];
+        if (c) urls.push(c);
+      });
       const map = new Map(), loader = document.getElementById('loader');
-      const fill = document.getElementById('ld-fill'), pct = document.getElementById('ld-pct');
-      const skip = document.getElementById('ld-skip');
+      const bar = document.getElementById('ld-bar'), fill = document.getElementById('ld-fill');
+      const pct = document.getElementById('ld-pct'), skip = document.getElementById('ld-skip');
       let mounted = false, done = 0;
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
       document.documentElement.classList.add('loading');
       const finish = () => {
         if (mounted) return; mounted = true;
         window.scrollTo(0, 0);
         document.documentElement.classList.add('from-black');
-        window.__swMount(u => map.get(u));
-        document.documentElement.classList.remove('loading');
-        loader.classList.add('done'); loader.setAttribute('aria-hidden', 'true');
-        setTimeout(() => requestAnimationFrame(() => document.documentElement.classList.remove('from-black')), 450);
-        setTimeout(() => loader.remove(), 800);
+        try { mountScrollWorld(document.getElementById('world'), Object.assign({}, C, { resolve: u => map.get(u) })); }
+        finally {
+          document.documentElement.classList.remove('loading');
+          loader.classList.add('done'); loader.setAttribute('aria-hidden', 'true');
+          setTimeout(() => requestAnimationFrame(() => document.documentElement.classList.remove('from-black')), 450);
+          setTimeout(() => loader.remove(), 800);
+        }
       };
       skip.addEventListener('click', finish);
       setTimeout(() => { if (!mounted) skip.hidden = false; }, 9000);
-      const tick = () => { const p = urls.length ? done / urls.length : 1;
-        fill.style.width = (p * 100) + '%'; pct.textContent = Math.round(p * 100) + '%'; };
+      const tick = () => { const p = urls.length ? Math.round(done / urls.length * 100) : 100;
+        fill.style.width = p + '%'; pct.textContent = p + '%'; bar.setAttribute('aria-valuenow', p); };
       let next = 0;
-      const worker = async () => { while (next < urls.length) { const u = urls[next++];
+      const worker = async () => { while (!mounted && next < urls.length) { const u = urls[next++];
         try { const r = await fetch(u); if (r.ok) map.set(u, URL.createObjectURL(await r.blob())); } catch (e) {}
         done++; tick(); } };
-      // three downloads at a time, in flight order
+      // three downloads at a time, in flight order; a missing file is fetched later by the engine
       Promise.all([worker(), worker(), worker()]).then(() => { tick(); setTimeout(finish, 300); });
     }
   </script>

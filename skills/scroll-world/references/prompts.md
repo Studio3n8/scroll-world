@@ -26,7 +26,7 @@ Collect and write down:
   same endpoint at 480p, final at 1080p). Higgsfield-credit alternates: draft
   (`seedance_2_0_mini`) | standard (`seedance_2_0`) | alternate (`kling3_0`).
   Chosen by cost at SKILL Step 1.7, with the estimated total stated before
-  anything renders. Also offered: `minimax_h3` (MiniMax H3 direct API, fl2v, 2K or
+  anything renders. Also offered: `MiniMax-H3` (direct MiniMax API, own script, not `$VMODEL`;, fl2v, 2K or
   768P, no 1080p — SKILL Step 4 → MiniMax H3), when the user has MiniMax API credit.
 - `PRODUCTION` — chain (default: each leg starts from the previous leg's actual last
   frame) | fixed keyframes (all keyframes approved first, then each leg pinned
