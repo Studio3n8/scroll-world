@@ -10,7 +10,10 @@
     {
       "name": "scroll-world",
       "source": "./",
-      "skills": ["./skills/scroll-world"],
+      "skills": [
+        "./skills/scroll-world",
+        "./skills/scroll-world-keyframes"
+      ],
       "description": "Build an immersive scroll-scrubbed landing page where a pre-rendered camera flies from outside each scene into its interior, then flows on to the next with no cuts. Interviews the user for topic, story beats, and brand kit; generates cohesive scenes + seamless camera clips with Higgsfield; wires a portable, framework-agnostic scrub engine.",
       "category": "design"
     }
