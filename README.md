@@ -57,6 +57,8 @@ cp -R scroll-world/skills/scroll-world ~/.codex/skills/    # Codex
 - The [Codex CLI](https://github.com/openai/codex) (optional) — if present, the scene
   stills can be generated through Codex's built-in `image_gen` (the same GPT Image
   model), billed to a ChatGPT subscription instead of Higgsfield credits.
+- MiniMax H3 (optional) — an API key with API credit, for the fixed-keyframe variant
+  (first + last frame, 2K or 768P). If the key lives in 1Password, the `op` CLI.
 - About the Monid default: verified 2026-07-25 — first/last-frame conditioning
   frame-locks, so it renders the full seamless chain; frames travel via Monid's
   free workspace file system. Pay-per-use with no subscription or monthly expiry
@@ -90,7 +92,14 @@ When invoked, the skill:
    Mobile opt-in renders a parallel portrait chain the same way, frame-locked against its
    own 9:16 renders.
 3. **Wires it up** — a config-driven scroll engine that plays the whole chain as one
-   flight, serving the portrait clips and posters automatically on phones.
+   flight, serving the portrait clips and posters automatically on phones, or frame
+   sequences on a canvas where phone video is unreliable (iOS in-app browsers), behind a
+   preloading screen.
+
+**Variant: fixed keyframes.** Instead of the chain, all keyframes are generated and
+approved first as a storyboard, then each leg is pinned between two of them (first +
+last frame), with no drafts. You see every scene before paying for video and the cost is
+exact; seams are near-identical rather than pixel-identical. The chain stays the default.
 
 ## What's in the skill
 

@@ -65,7 +65,11 @@ not the framework.
    through Codex's built-in `image_gen` (the same gpt-image-2 model) billed to the
    user's ChatGPT subscription instead of Higgsfield credits — offer it at
    Step 1.7, command in Step 2. Absence just removes the option.
-6. Caveats: macOS ships **bash 3.2** (no `declare -A`); don't use associative arrays in
+6. **(Optional) MiniMax H3** — a MiniMax API key with API credit (app credits don't
+   count) and, if the key lives in 1Password, the `op` CLI. Check that the key's
+   `op://` reference resolves with the user, never by printing it. Absence just removes
+   the option (Step 4 → MiniMax H3).
+7. Caveats: macOS ships **bash 3.2** (no `declare -A`); don't use associative arrays in
    scripts. Higgsfield generations take **3–8 min each** — always run them detached
    (background) and poll, never a foreground blocking call. Reference-by-job-UUID is
    rejected by media flags — pass **local file paths** to `--image/--start-image/--end-image`.
@@ -143,6 +147,10 @@ default. Cover:
      **Never ship the centre-crop as the mobile version by default** — if credits can't
      cover the portrait chain, say so and offer the crop encodes (pipeline.md §6) as an
      explicitly-labelled stopgap the user must approve.
+   Ask it **at the start, with the cost**, before any keyframe or leg is rendered: once
+   the landscape legs exist, the only cheap answer left is the crop. (SPW95 skipped the
+   question and shipped a crop; the user accepted it after the fact, but it was their
+   call to make up front.)
    - **No** → skip the mobile encodes and wiring entirely. The engine's phone hardening
      (seek-coalescing, iOS priming, safe-area CSS) is always on regardless — that's not
      a "mobile version," it's just the page not breaking when a phone visits — so a
@@ -163,6 +171,24 @@ default. Cover:
      Draft doubles as the previz path: run the whole chain cheap, approve the
      journey, re-render final legs on Standard (pipeline.md Notes) — suggest it
      unprompted when the balance reads tight.
+
+     Also on offer, outside the Higgsfield/Monid roster: **MiniMax H3** (direct API,
+     first+last frame) — 2K at $0.13/s or 768P at $0.08/s, **no 1080p**; a 6 s leg is
+     $0.78 at 2K. Offer it when the user has MiniMax API credit; details and the
+     one-model rule in Step 4 → MiniMax H3.
+   - **Production mode** — ask, and recommend the chain:
+     - **Chain (default)** — each leg starts from the previous leg's actual last
+       frame (Step 4 A) or connectors join rendered dives (Step 5). Seams are
+       frame-identical; legs render one after another; previz then final is normal.
+     - **Fixed keyframes** — all N+1 keyframes are generated and approved as a
+       storyboard first, then each leg is pinned between two of them (first + last
+       frame), no chain and no drafts (Step 4 → Fixed keyframes). Pro: the user sees
+       and approves every scene before any video spend, and the cost is known
+       exactly (legs × seconds × rate, no previz pass). Con: seams are two
+       different renders landing on the same keyframe, close but not
+       pixel-identical (SPW95: 2.5–3.9 % mean difference, invisible at scroll speed
+       with a 0.04 crossfade). Offer it when the user wants to see the scenes before
+       paying, or refuses to pay twice.
    - **Backend — Monid is the DEFAULT biller for the chain** (Step 0.1; wiring
      in pipeline.md → Monid backend). Same Seedance 2.0, per-clip USD instead of
      credits. Token-priced `width × height × 24 × seconds / 1024` at $7/1M
@@ -288,6 +314,7 @@ against the CLI:
 | `seedance_2_0` (default) | ✓ / ✓ | Full chain (legs + connectors). `--mode std --resolution 1080p`. Its NSFW filter is the touchy one (see Gotchas). |
 | `kling3_0` | ✓ / ✓ | Full chain — tested: `--mode std --sound off --duration 5` with start+end images accepted, seams frame-lock cleanly. **No `--resolution` param** (don't pass one; `--mode std` returns **720p native** — encode what ffprobe reports, never upscale). Sound defaults **on** → `--sound off`. `--duration` default 5, try 10 for legs. Different content filter than Seedance — the sanctioned NSFW fallback. |
 | `seedance_2_0_mini` | ✓ / ✓ | Cheap draft tier that keeps frame-locking (720p). The previz tier: run the whole chain here first, then re-render final legs on the full model — still seamless, so it translates directly. |
+| `MiniMax-H3` (direct API, not Higgsfield) | ✓ / ✓ | Option for fixed-keyframe builds (used on SPW95). 2K or 768P only, no 1080p; audio on by default. See **MiniMax H3** below and pipeline.md §8. |
 
 Those three are the roster — all do both architectures. (`kling3_0_turbo` also frame-locks
 via `--start-image`, but has no `--end-image`, so it's architecture-A-only and can't make
@@ -435,6 +462,56 @@ long legs — the existing eyeball-each-last-frame rule is the catch; re-roll a 
 view has rotated. Calmest look, cheapest re-rolls, and the closest to the Emons
 reference.
 
+### Fixed keyframes — pinned legs (variant; production mode chosen at Step 1.7)
+
+The chain stays the default. This variant trades frame-identical seams for a storyboard
+the user approves before any video spend and a cost known to the cent. Used for SPW95
+«Il tracciato» (5 legs, MiniMax H3 2K, $4.16, every leg first try).
+
+1. **Keyframes K0…KN** (N legs → N+1 images), one still source, the byte-identical style
+   preamble, one size, 16:9 (9:16 set too if the mobile chain is on). K0 can be an
+   existing hero image (clean any printed text you don't want animated first). Generate
+   each new keyframe with an approved neighbour as style reference.
+2. **Approve the contact sheet** (pipeline.md §8). This is the storyboard and the last
+   free moment to change a scene — say so to the user.
+3. **Legs**: leg i = fl2v render with first frame K(i-1), last frame K(i), the handoff
+   contract clauses verbatim (prompts.md → Fixed-keyframe leg prompt). Legs are
+   independent: any order, re-roll one without touching the others. Finals only, no
+   drafts. The model must accept a last frame (Seedance roster or MiniMax H3; not
+   Hailuo-2.3 or `kling3_0_turbo`).
+4. **Seam check** before encoding: leg i's last frame vs leg i+1's first frame, by
+   composition first and mean difference second (≤ ~4 % is fine; re-roll a leg whose
+   landing changed framing or props).
+5. **Wire as architecture A**: one section per leg, `connectors: []`, `crossfade` ≈ 0.04.
+
+Camera grammar, the forward-only seam rule and the locked-iso clause apply unchanged:
+the keyframes fix *where* the camera is at each seam, the handoff clauses fix *how* it
+is moving there.
+
+### MiniMax H3 — direct API (optional model, verified 2026-12-14)
+
+`MiniMax-H3` via `https://api.minimax.io/v2/video_generation` supports first+last frame
+(fl2v), so it can hold a seam: it qualifies for **fixed keyframes** (as used on SPW95)
+and, untested so far, for architecture A legs with a first frame only. It is an option
+next to the Seedance roster, not a replacement. Facts (official docs and pricing page):
+
+- Resolutions on `MiniMax-H3`: **2K** ($0.13/s) and **768P** ($0.08/s). **No 1080p**: a
+  2K render is downscaled to the 1920-wide web encode. 480P exists only on the cheaper
+  `-Highspeed`/`-Lite` models — different renderers, so not a previz path for a 2K H3
+  build (one model per film).
+- `duration` 4–15 s (integer). `generate_audio` defaults to **true** → send `false`.
+  `ratio` is adaptive in fl2v and follows the images. First 5 input images per task free.
+- Images inline as base64 data URIs (or public URLs). No `prompt_optimizer` on H3.
+- A 768P → 2K regeneration endpoint exists ($0.05/s); SPW95 did not use it (finals only).
+- Prompt format: H3's own FL2VA structure (prompts.md). Script: pipeline.md §8.
+- **Key handling**: the key lives in 1Password; run the script under
+  `op run --env-file=.env -- …`, where `.env` holds only the `op://` reference. Never
+  read, print or log the key. `op run` can ask for Touch ID at every launch and the
+  unlock can expire between legs: warn the user before each leg, or batch the legs
+  while they are at the machine.
+- Before betting a different architecture on it, run the Step 4 qualification probes
+  (first-frame PSNR, last-frame landing) on one cheap 768P clip.
+
 Two related pacing knobs live in the engine (Step 7): per-section `scroll` (more scroll
 distance = longer dwell in that scene) and `linger` (the camera settles mid-scene exactly
 while the copy peaks, then picks up speed toward the seam). Prefer expressive motion in the
@@ -553,7 +630,15 @@ phone decoders' seek cost scales with GOP length), crf 23 — wired as `clipMobi
 `stillMobile` poster (Step 7). The engine serves them automatically on phones and falls
 back to the desktop clip when absent. The 16:9 centre-crop `encm()` encodes
 (pipeline.md §6) are a **fallback only** — for when credits can't cover the portrait
-chain — and shipping them must be called out to the user, never silent. If the user chose
+chain — and shipping them must be called out to the user, never silent. **Phone frame sequences (`seqMobile`) — the reliable phone path for chained legs.** On
+iOS, several scrubbed videos on one page are fragile: in-app webviews (the Claude app,
+Instagram…) and Low Power Mode start a video only after a real tap, and iOS caps how many
+videos decode at once, so the last legs of a 5-leg film froze on SPW95's first phone
+build. The fix that shipped: on phones each leg plays from its frames, packed 10 per
+webp sheet, drawn on a canvas one frame at a time (pipeline.md §9). Same weight as the
+`-m.mp4` files (13 MB vs 12 MB for 32 s), no autoplay rules, no decoder cap. Desktop keeps
+the videos. Default to it for any architecture-A or fixed-keyframe film with 3+ legs.
+If the user chose
 desktop-only, skip this — the engine still hardens phone scrubbing regardless
 (seek-coalescing, iOS priming), so the page degrades gracefully rather than breaking.
 
@@ -605,6 +690,16 @@ insets so copy clears the notch/home indicator. All of this hardening is on by d
 no config needed. The `clipMobile`/`connectorsMobile` encodes are the opt-in part
 (Step 1.6): only wire them when the user asked for the mobile version.
 
+**Loading screen (recommended).** `index-template.html` wraps the mount in a loader that
+downloads every clip (desktop) or frame sheet (phone) as a blob, three at a time in
+flight order, shows progress, then mounts with `resolve: url => blobUrl` and fades the
+first scene up from black. After 9 s an «Enter now» button lets slow connections in;
+anything still missing is fetched by the engine on demand. With everything in memory no
+scene can stall mid-scroll. SPW95 drew its brand line as the progress bar.
+
+**Phone copy:** headline only, smaller (template CSS). Eyebrow, body and tags hide on
+phones — the full copy block covers the subject of a portrait frame.
+
 For non-JS backends (Python/Rails/etc.): serve the assets and drop the engine `<script>`
 into the rendered HTML; nothing about it is framework-specific.
 
@@ -622,6 +717,9 @@ is the thing most likely to be wrong:
   PSNR — at 720p/1080p a correctly frame-locked seam can read ~18–25 dB from detail
   shimmer alone (observed on a verified-good build); a real mismatch shows as different
   composition/props, not just softness.
+- **Fixed keyframes:** also diff each leg's last frame against the next leg's first
+  frame (pipeline.md §8 script) and record the numbers; screenshot the page just before
+  and just after every seam, not mid-scene.
 - Check the console for errors, confirm `video.seekable.end(0) > 0` (blob working), and
   that `currentTime` tracks scroll across each clip's band.
 - **Mobile — full checklist only if the user opted into the mobile version (Step 1.6).**
@@ -633,6 +731,14 @@ is the thing most likely to be wrong:
   - Confirm the first scene shows immediately (its still is the poster) and the video takes
     over the instant you scroll — no blank/black scene (the iOS priming fix). Test iOS Safari
     specifically; it's the one that goes blank if this regresses.
+  - **Scroll the whole film to the last scene on a real iPhone**, in Safari *and* inside
+    the app the link will be opened from (the Claude app for a private preview; Instagram
+    or TikTok for a campaign link). Emulators pass where real in-app webviews fail: they
+    don't enforce the real-tap rule or the decoder cap. If any later scene freezes, switch
+    the phone to frame sequences (`seqMobile`, pipeline.md §9).
+  - With `seqMobile`: confirm the canvas (not a video) is used on the phone, that fast
+    flicks show no double image, and that scrolling back up re-draws scenes released
+    from memory.
   - Verify the `-m.mp4` variant is actually served on mobile (Network panel), and the
     heavy 1080p master on desktop. The mobile clips must be **natively portrait**
     (`videoWidth < videoHeight` — not a downscaled 16:9 file), and the `stillMobile`
@@ -643,7 +749,10 @@ is the thing most likely to be wrong:
   - Only if the crop **fallback** shipped (no credits for the portrait chain): portrait
     crops a 16:9 clip to its centre — confirm the focal subject still reads, and remind
     the user this is the stopgap, not the mobile version.
-- Check reduced-motion (should fall back to the stills, no video, no particles).
+- Check reduced-motion (should fall back to the stills, no video, no particles; the
+  loading screen should skip straight to the page).
+- Don't declare done before these checks ran: on SPW95 they were skipped and the user
+  found the phone problems first.
 
 ---
 
@@ -741,6 +850,24 @@ is the thing most likely to be wrong:
   the rest block forever (observed: 1 of 3 completed, 2 hung, the second batch never
   started). Always append `< /dev/null` to every backgrounded `codex exec` — the
   pipeline's `gen_still_codex` has it; keep it if you adapt the command.
+- **Video plays only after a tap (iOS in-app browsers, Low Power Mode)** → WKWebView
+  (the Claude app, Instagram, TikTok…) and Low Power Mode refuse `play()` outside a real
+  user activation, and only touchend / pointerup / click count (not touchstart /
+  pointerdown). The engine retries priming on every such gesture until `play()`
+  resolves. For a whole film, prefer frame sequences on phones (`seqMobile`).
+- **Last legs freeze on the phone, first ones play** → iOS caps concurrent video
+  decoders and later clips may not be loaded in time. Fix: frame sequences on phones
+  (`seqMobile`) + the preloading loader (Step 6/7, pipeline.md §9).
+- **Double image / ghost text on fast scroll with frame sequences** → frames were being
+  blended. Draw one frame at a time, ship every frame, and smooth the *scroll* instead
+  (the engine eases `cur` toward the target).
+- **Fixed-keyframe seam pops slightly** → two renders landed near the same keyframe but
+  not on it. Re-roll the leg that drifted (composition change); for a few-percent
+  difference a 0.04 crossfade is enough. If it must be pixel-identical, use the chain.
+- **`op run` / Touch ID timeout mid-batch** → 1Password asked for Touch ID while nobody
+  was at the Mac; the leg never started (nothing billed). Re-launch with the user present.
+- **MiniMax H3 `task_id` returned but no video** → images are validated after the task
+  is accepted; poll to `succeeded`/`failed` and read the error. 2K/768P only, no 1080p.
 - **White-box scenes** → `gpt_image_2` returns a solid bg; either match the page bg to it
   or knock it out (Step 3).
 - **bash 3.2** on macOS → no associative arrays in scripts.
@@ -749,14 +876,36 @@ is the thing most likely to be wrong:
   1-indexed, not bash's 0-indexed. Keep every array-driven chain step in a `#!/bin/bash`
   script run via `bash script.sh` — never inline array loops in the interactive shell.
 
+## Lessons learned — SPW95 «Il tracciato» (2026-12-14)
+
+The first fixed-keyframe build (5 legs, MiniMax H3 2K, $4.16). What went right: keyframes
+approved before spending, every leg first try, seams 2.5–3.9 %. What was skipped and
+cost a round trip with the user:
+
+1. **Mobile not asked at the start** (Step 1.6): a 9:16 crop shipped by default. Ask
+   before rendering, with the cost.
+2. **Step 8 skipped**: screenshots were mid-scene, not around seams; no phone test with
+   CPU throttling, no real iPhone. The user found the phone freeze.
+3. **iOS in-app playback**: in the Claude app videos started only after a real tap;
+   priming on touchstart didn't count.
+4. **Several clips on one phone page**: the last two legs froze. Frame sequences on a
+   canvas + full preload fixed it, verified by the user in Safari on iPhone.
+5. **Frame blending** to smooth the sequences produced ghosted double headlines; one
+   frame at a time with eased scroll is smoother.
+6. **New model without probes**: H3 was not in the roster and went straight to finals.
+   It worked, but run the qualification probes first next time.
+
 ## References
 
 - `references/prompts.md` — the intake checklist, style-preamble pattern, and every
   prompt template (scene still, dive, connector) with fill-in slots.
 - `references/pipeline.md` — copy-paste batch scripts for the whole run (generate →
-  extract frames → connectors → encode → mobile encode), bash-3.2-safe.
+  extract frames → connectors → encode → mobile encode), bash-3.2-safe; §8 fixed
+  keyframes + MiniMax H3, §9 phone frame sequences + panning crop.
 - `references/scrub-engine.js` — the portable, config-driven scrub engine (builds DOM +
   injects CSS; blob-seek, lazy load, seam crossfade, copy, route rail, reduced-motion, and
-  phone hardening: mobile encodes, seek-coalescing, iOS priming, safe-area, no-jump resize).
-- `references/index-template.html` — a minimal standalone page that mounts the engine.
+  phone hardening: mobile encodes, seek-coalescing, iOS priming, safe-area, no-jump resize,
+  `seqMobile` frame sequences, `resolve` for preloaded assets).
+- `references/index-template.html` — a minimal standalone page that mounts the engine,
+  with the preloading loader, fade from black and headline-only phone copy.
 - `references/knockout.py` — border-connected background knockout for floating scenes.

@@ -26,7 +26,14 @@ Collect and write down:
   same endpoint at 480p, final at 1080p). Higgsfield-credit alternates: draft
   (`seedance_2_0_mini`) | standard (`seedance_2_0`) | alternate (`kling3_0`).
   Chosen by cost at SKILL Step 1.7, with the estimated total stated before
-  anything renders.
+  anything renders. Also offered: `minimax_h3` (MiniMax H3 direct API, fl2v, 2K or
+  768P, no 1080p — SKILL Step 4 → MiniMax H3), when the user has MiniMax API credit.
+- `PRODUCTION` — chain (default: each leg starts from the previous leg's actual last
+  frame) | fixed keyframes (all keyframes approved first, then each leg pinned
+  first+last frame, no drafts). SKILL Step 1.7 / Step 4 → Fixed keyframes.
+- `PHONE_PLAYBACK` — video (`clipMobile`) | frame sequences (`seqMobile`, pipeline §9).
+  Default to frame sequences for architecture A / fixed keyframes with 3+ legs, or
+  whenever the page will be opened inside in-app browsers (Claude app, Instagram…).
 - `STILLS_SOURCE` — higgsfield (`gpt_image_2`, spends credits) | codex
   (`image_gen`, subscription-billed; only offer when the Codex CLI is present).
 
@@ -117,6 +124,43 @@ re-roll the leg if the view has turned.
 After rendering each leg, **check its last frame** before generating the next: it should
 read as a frame from a calm forward glide (no motion blur sideways, no half-finished
 orbit). If it doesn't, re-roll this leg — a bad handoff frame poisons every leg after it.
+
+## Fixed-keyframe leg prompt — first+last frame (Step 4 → Fixed keyframes)
+
+Each leg is pinned between two approved keyframes, `K(i-1)` as first frame and `K(i)` as
+last frame. Same handoff contract as architecture A, so the motion still reads as one
+forward flight across seams.
+
+**Generic (Seedance / any fl2v model):**
+
+```
+The shot begins already drifting slowly forward. [MOVE] The shot ends by settling into
+a slow, steady forward drift. One continuous take, no cuts, no camera reversal, no text.
+```
+
+`[MOVE]` = one sentence, one main camera move, that walks from the first keyframe's
+state to the last one's (SPW95 T4: "The camera passes close beside the suspended
+droplet, half-orbiting it, then continues forward and descends to the surface of a
+narrow channel of dark water.").
+
+**MiniMax H3** wants its own structure (official FL2VA prompt guide): a fixed first line
+that maps the two pictures onto the timeline, then three fields, one shot only.
+
+```
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the [DURATION].00-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] [STYLE tail]. The shot begins already drifting slowly forward. [Path: where the first frame stands → what visibly changes → the differences closing → arriving on the last frame's state.] The camera [TYPE, e.g. pushes in / tracks / pedestals down / arcs] with [small / medium] amplitude at [slow] speed. The shot ends by settling into a slow, steady forward drift. One continuous take, no cuts, no camera reversal, no on-screen text.
+overall_soundscape: silent.
+non_diegetic_music: N/A
+```
+
+H3 rules that mattered on SPW95:
+- Describe the **path** between the frames, not the two frames again (the model has them).
+- Name the camera in plain English with type + amplitude + speed, one main move. Good
+  for forward flights: Push In, Tracking Shot, Pedestal Down, Arc Shot. Never Pull Out —
+  it is a reversal across the seam.
+- Write "no on-screen text"; text already printed on an object in a keyframe stays.
+- The `[DURATION]` in the first line must equal the request's `duration`.
 
 ## Dive-in clip prompt (Step 4)
 
