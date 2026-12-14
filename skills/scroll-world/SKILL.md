@@ -934,6 +934,35 @@ cost a round trip with the user:
 6. **New model without probes**: H3 was not in the roster and went straight to finals.
    It worked, but run the qualification probes first next time.
 
+## Open items — check on the next build
+
+Found by the independent review of v0.9.0 and left open on purpose: the engine fixes would
+change the phone page verified on SPW95, so they wait for a build that can be re-tested on
+a real iPhone. At the start of the next build, read this list, say which items apply, and
+remove an item once it is fixed and verified.
+
+1. **Architecture B connectors stay video on phones.** `seqMobile` covers sections only;
+   a B build (2N−1 clips) can still freeze on iPhones. Fix: a `connectorsSeqMobile`
+   option in the engine, sheets built like pipeline.md §9.
+2. **Preloaded files can sit in memory twice.** The loader keeps its blob and the engine
+   fetches the `blob:` URL into a second blob. Harmless at SPW95's 13–24 MB; on heavy
+   films, let the engine use a resolved `blob:` URL directly as `v.src`.
+3. **"Fade from black" on light themes** rises from the page colour through a dark veil
+   (template CSS). Decide per build: drop `opacity` for a true black start, or drop the
+   fade.
+4. **Last-frame flash while sheets load.** `loadSeq` fetches the first and the last sheet
+   first and draws the nearest loaded frame; if the last sheet arrives first at the top
+   of a leg, the end frame flashes. Fix: cap the nearest-frame search distance, or wait
+   for the sheet containing the wanted frame.
+5. **Pause can cancel a tap-started `play()`.** The `loadeddata` handler pauses the video
+   even while priming is in flight; the retry then happens outside the tap. Low impact
+   when phones use `seqMobile`. Fix: skip the pause while `v._priming`.
+6. **First-draw hitch per sheet.** Each 2700×1920 sheet decodes on the main thread at its
+   first `drawImage`. Fix: `await im.decode()` before registering its frames.
+7. **No command for keyframes with a neighbour as style reference.** Step 4 → Fixed
+   keyframes asks for it, but only the 3:2 Codex still command exists (Step 2). Write
+   and test the 16:9 reference-image command.
+
 ## References
 
 - `references/prompts.md` — the intake checklist, style-preamble pattern, and every
