@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BRAND</title>
+  <meta name="description" content="BRAND" />
+  <style>
+    /* Theme the engine here. These match your generated scenes' background + palette. */
+    :root, .sw-root {
+      --sw-bg: #0B0C0E;          /* fondo scuro: l'avvio dal nero è pensato per questo */
+      --sw-ink: #F3F4F6;
+      --sw-ink-soft: #A3A9B4;
+      --sw-accent: #FF0055;      /* ogni sezione lo sovrascrive con il suo `accent` */
+    }
+    /* Phone copy: headline only, smaller — eyebrow/body/tags crowd a portrait frame. */
+    @media (max-width: 860px), (hover: none) and (pointer: coarse) {
+      .sw-root .sw-copy__eyebrow, .sw-root .sw-copy__body,
+      .sw-root .sw-copy__tags, .sw-root .sw-copy__num { display: none; }
+      .sw-root .sw-copy__title { font-size: clamp(1.35rem, 6.2vw, 1.75rem); line-height: 1.02; margin: 0; }
+    }
+    /* Loading screen (optional, recommended): every clip / frame sheet is downloaded
+       before the flight mounts, so no scene can stall mid-scroll. */
+    #loader { position: fixed; inset: 0; z-index: 1000; background: var(--sw-bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 20px; transition: opacity .6s, visibility .6s; color: var(--sw-ink); }
+    #loader.done { opacity: 0; visibility: hidden; }
+    #loader .ld-bar { width: min(420px, 80vw); height: 3px; background: color-mix(in srgb, var(--sw-ink) 15%, transparent); }
+    #loader .ld-bar i { display: block; height: 100%; width: 0; background: var(--sw-accent); }
+    #loader button { min-height: 44px; padding: 0 18px; cursor: pointer; }
+    html.loading { overflow: hidden; }
+    /* After loading, the first scene fades up from black (dark themes; on a light
+       --sw-bg it rises from the page colour through a dark veil — drop `opacity`
+       below for a true black start, or drop this block). */
+    #world .sw-stage { transition: opacity 1.8s cubic-bezier(.4,0,.2,1), filter 1.8s cubic-bezier(.4,0,.2,1); }
+    html.from-black #world .sw-stage { opacity: 0; filter: brightness(0); }
+    @media (prefers-reduced-motion: reduce) { #world .sw-stage { transition: opacity .3s; } }
+  </style>
+</head>
+<body>
+  <div id="loader">
+    <div class="ld-bar" id="ld-bar" role="progressbar" aria-label="Caricamento"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="ld-fill"></i></div>
+    <div id="ld-pct" aria-hidden="true">0%</div>
+    <button id="ld-skip" type="button" hidden>Entra subito</button>
+  </div>
+  <div id="top"></div>
+  <div id="world"></div>
+
+  <script src="scrub-engine.js"></script>
+  <script>
+    // The config lives in one object so the loading screen below can derive its
+    // download list from it; `resolve` is added at mount time.
+    window.__swConfig = {
+      brand: { name: 'BRAND', href: '#top' },
+      cta: { label: 'Prenota', href: '#cta' },
+      hint: 'Scorri',
+      atmosphere: false,
+      diveScroll: 1.5,
+      crossfade: 0.04,   // giunture sui keyframe: basta una dissolvenza minima
+      // Una sezione per tratto (t1 = K0→K1, …), nell'ordine del volo.
+      // `count` = fotogrammi letti con ffprobe (pipeline.md §5b), non durata × fps.
+      sections: [
+        {
+          id: 't1', label: 'Scena 1', accent: '#FF0055', linger: 0.2,
+          still: 'assets/t1.webp', stillMobile: 'assets/t1-m.webp',
+          clip: 'assets/vid/t1.mp4', clipMobile: 'assets/vid/t1-m.mp4',
+          seqMobile: { base: 'assets/seq/t1/', count: 158, per: 10, cols: 5 },
+          eyebrow: 'Etichetta', title: 'La headline di apertura.', body: 'Una riga.',
+        },
+        // …tratti di passaggio, linger 0.2–0.25…
+        {
+          id: 't5', label: 'Arrivo', accent: '#FF0055', scroll: 1.8,
+          still: 'assets/t5.webp', stillMobile: 'assets/t5-m.webp',
+          clip: 'assets/vid/t5.mp4', clipMobile: 'assets/vid/t5-m.mp4',
+          seqMobile: { base: 'assets/seq/t5/', count: 192, per: 10, cols: 5 },
+          eyebrow: 'Etichetta', title: "La headline d'arrivo.", body: 'Una riga.',
+          cta: { primary: { label: 'Call to action', href: '#cta' },
+                 secondary: { label: 'Scopri di più', href: '#' } },
+        },
+      ],
+      connectors: [],   // volo continuo: nessun passaggio tra le scene
+    };
+  </script>
+  <script>
+    // Loading screen: fetch what the flight needs as blobs, show progress, then mount.
+    // Desktop preloads clips + connectors; phones preload the frame sheets (seqMobile)
+    // or the -m clips. The list comes from __swConfig, so it can't drift from it.
+    // After 9 s an "Entra subito" button lets slow connections in: downloads stop and the
+    // engine fetches whatever is missing on demand. Preload everything only up to
+    // ~40 MB; for heavier films keep the first 2-3 entries of `urls` (SKILL.md, Passo 7).
+    {
+      const C = window.__swConfig;
+      const mobile = matchMedia('(hover: none) and (pointer: coarse)').matches || matchMedia('(max-width: 860px)').matches;
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const urls = [];
+      if (!reduce) (C.sections || []).forEach((s, i) => {
+        const q = s.seqMobile;
+        if (mobile && q) {
+          const per = q.per || 10;
+          for (let k = 0; k < Math.ceil(q.count / per); k++) urls.push(q.base + 's' + k + (q.ext || '.webp'));
+        } else if (s.clip) urls.push(mobile && s.clipMobile ? s.clipMobile : s.clip);
+        const c = (mobile && C.connectorsMobile && C.connectorsMobile[i]) || (C.connectors || [])[i];
+        if (c) urls.push(c);
+      });
+      const map = new Map(), loader = document.getElementById('loader');
+      const bar = document.getElementById('ld-bar'), fill = document.getElementById('ld-fill');
+      const pct = document.getElementById('ld-pct'), skip = document.getElementById('ld-skip');
+      let mounted = false, done = 0;
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      document.documentElement.classList.add('loading');
+      const finish = () => {
+        if (mounted) return; mounted = true;
+        window.scrollTo(0, 0);
+        document.documentElement.classList.add('from-black');
+        try { mountScrollWorld(document.getElementById('world'), Object.assign({}, C, { resolve: u => map.get(u) })); }
+        finally {
+          document.documentElement.classList.remove('loading');
+          loader.classList.add('done'); loader.setAttribute('aria-hidden', 'true');
+          setTimeout(() => requestAnimationFrame(() => document.documentElement.classList.remove('from-black')), 450);
+          setTimeout(() => loader.remove(), 800);
+        }
+      };
+      skip.addEventListener('click', finish);
+      setTimeout(() => { if (!mounted) skip.hidden = false; }, 9000);
+      const tick = () => { const p = urls.length ? Math.round(done / urls.length * 100) : 100;
+        fill.style.width = p + '%'; pct.textContent = p + '%'; bar.setAttribute('aria-valuenow', p); };
+      let next = 0;
+      const worker = async () => { while (!mounted && next < urls.length) { const u = urls[next++];
+        try { const r = await fetch(u); if (r.ok) map.set(u, URL.createObjectURL(await r.blob())); } catch (e) {}
+        done++; tick(); } };
+      // three downloads at a time, in flight order; a missing file is fetched later by the engine
+      Promise.all([worker(), worker(), worker()]).then(() => { tick(); setTimeout(finish, 300); });
+    }
+  </script>
+</body>
+</html>

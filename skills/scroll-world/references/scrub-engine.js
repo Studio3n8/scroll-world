@@ -15,7 +15,7 @@
        nav: true,         // show the top section nav
        atmosphere: true,  // subtle gradient + drifting particles behind the clips
        sections: [
-         { id, label, still, stillMobile, clip, clipMobile, seqMobile, accent,
+         { id, label, still, stillMobile, clip, clipMobile, accent,
            scroll: 1.6,   // optional per-section override of diveScroll — more scroll
                           // distance = a slower, longer dwell in this scene
            linger: 0.5,   // optional 0..1 — remaps time so the camera settles mid-scene
@@ -27,23 +27,6 @@
        ],
        connectors: [clipUrl, …],          // length = sections.length - 1 (nulls allowed)
        connectorsMobile: [clipUrl, …],    // optional lighter connectors for phones (same length)
-       resolve: url => blobUrl,           // optional: hand back a preloaded copy of an asset
-                                          // (e.g. from a loading screen); falsy = fetch it
-     })
-
-   PHONE FRAME SEQUENCES (sections[k].seqMobile — the reliable phone path)
-       seqMobile: { base: 'assets/seq/t1/', count: 158, per: 10, cols: 5, ext: '.webp' }
-     On phones a section with `seqMobile` plays from still frames drawn on a <canvas>
-     instead of a <video>: no autoplay/tap rules (the Claude app's iOS webview refused
-     play() without a real tap; other in-app browsers and Low Power Mode are expected to
-     do the same) and no limit on concurrent decoders (the later clips of a 5-clip chain
-     froze on an iPhone). If no sheet loads, the section falls back to its video. Frames come packed in sheets:
-     base + 's<k>.webp' holds frames k*per … k*per+per-1, `cols` per row, left to right,
-     top to bottom (pipeline.md §9 builds them). Every frame is shipped and drawn one at
-     a time, never blended — blending two frames on a fast camera move reads as a ghost
-     double image. Sheets load around the scroll position and are released when the
-     scene is 3 viewports away. Dive/leg sections only (architecture A / fixed keyframes,
-     connectors: []); connectors still play as video.
 
    MOBILE (the clipMobile/connectorsMobile variants are the opt-in mobile version;
    the rest of the phone handling below is always on)
@@ -59,11 +42,8 @@
        - coalesces seeks (never issues a new currentTime while the decoder is still
          `seeking`) so fast flicks can't pile up and freeze the video.
        - keeps the still as a live poster until the clip actually paints its first frame,
-         and primes each video (muted play→pause) on every touchend / pointerup / click
-         until play() really resolves — touchstart/pointerdown don't count as a user
-         activation in WKWebView, and clips that finish loading after the first touch
-         still need priming. This is what stops iOS from showing a blank scene.
-       - plays `seqMobile` frame sequences instead of video when given (see above).
+         and primes each video (muted play→pause) on first touch — this is what stops iOS
+         from showing a blank scene before the first seek.
        - drops the drifting particles and ignores URL-bar-only resizes (no scroll jump).
      Nothing here is required — a config with only `clip`/`connectors` still works on
      phones; the mobile variants just make it lighter and smoother.
@@ -98,8 +78,6 @@ function mountScrollWorld(container, config) {
   const CONN_W = config.connScroll || 0.9;
   const CROSSFADE = (config.crossfade != null) ? config.crossfade : 0.12;  // seam dissolve width (vh)
   const N = SECTIONS.length;
-  // optional: map an asset URL to a preloaded copy (e.g. a blob: URL from a loading screen)
-  const R = typeof config.resolve === 'function' ? (u => config.resolve(u) || u) : (u => u);
   if (!N) return;
 
   injectCSS();
@@ -108,7 +86,7 @@ function mountScrollWorld(container, config) {
   // ---- build the interleaved segment chain: dive0, conn0, dive1, … diveN-1 ----
   const SEGMENTS = [];
   SECTIONS.forEach((s, i) => {
-    const dive = { kind: 'dive', si: i, clip: s.clip, clipM: s.clipMobile, still: s.still, stillM: s.stillMobile, seqM: s.seqMobile,
+    const dive = { kind: 'dive', si: i, clip: s.clip, clipM: s.clipMobile, still: s.still, stillM: s.stillMobile,
                    accent: s.accent, w: s.scroll || DIVE_W, linger: s.linger || 0 };
     SEGMENTS.push(dive);
     s._seg = dive;
@@ -220,13 +198,11 @@ function mountScrollWorld(container, config) {
   function loadClip(s) {
     // Under prefers-reduced-motion we never load the clips at all — the stills stay up
     // and simply cross-dissolve as you scroll. No scrubbed video motion, no decode cost.
-    if (reduce || s.loading) return;
-    if (isMobile() && s.seqM) { loadSeq(s); return; }
-    if (!s.clip) return;
+    if (reduce || s.loading || !s.clip) return;
     s.loading = true;
     // Serve the lighter mobile encode on phones when one was provided.
     const url = (isMobile() && s.clipM) ? s.clipM : s.clip;
-    fetch(R(url)).then(r => r.ok ? r.blob() : Promise.reject(new Error('404')))
+    fetch(url).then(r => r.ok ? r.blob() : Promise.reject(new Error('404')))
       .then(blob => {
         const v = document.createElement('video');
         v.className = 'sw-scene__video';
@@ -243,85 +219,6 @@ function mountScrollWorld(container, config) {
       }).catch(() => { s.loading = false; });
   }
 
-  // ---- phone frame sequences (seqMobile: { base, count, ext }) ----
-  // iOS in-app browsers refuse to start muted videos without a tap and cap how many
-  // can decode at once, so on phones a scene can play from a sequence of still frames
-  // drawn on a canvas: no autoplay rules, no decoder limit, same scrub. Frames load
-  // near the scroll position and are released when the scene is far away.
-  // Frames come packed in sheets (seqMobile: { base, count, per: 10, cols: 5 }):
-  // base + 's<k>.webp' holds frames k*per … k*per+per-1, left to right, top to bottom.
-  function loadSeq(s) {
-    s.loading = true;
-    const q = s.seqM, n = q.count, per = q.per || 10, cols = q.cols || 5, rows = Math.ceil(per / cols);
-    const sheets = Math.ceil(n / per), frames = new Array(n);
-    const cv = document.createElement('canvas');
-    cv.className = 'sw-scene__video';
-    const ctx = cv.getContext('2d');
-    s.frames = frames; s.canvas = cv; s.ctx = ctx; s.drawn = -1; s.seq = true;
-    s.el.appendChild(cv);
-    // first sheet, last sheet, then the rest from the start
-    const order = [0]; if (sheets > 1) order.push(sheets - 1);
-    for (let k = 1; k < sheets - 1; k++) order.push(k);
-    let next = 0, active = 0;
-    const pump = () => {
-      while (active < 3 && next < order.length && s.frames === frames) {
-        const k = order[next++], im = new Image();
-        active++;
-        im.decoding = 'async';
-        im.onload = () => {
-          active--;
-          if (s.frames !== frames) return;
-          const w = im.naturalWidth / cols, h = im.naturalHeight / rows;
-          for (let c = 0; c < per && k * per + c < n; c++)
-            frames[k * per + c] = { im, sx: (c % cols) * w, sy: Math.floor(c / cols) * h, w, h };
-          if (!s.ready) {
-            cv.width = w; cv.height = h;
-            s.ready = true; s.hasClip = true;
-            drawSeq(s, true);
-            s.el.classList.add('has-clip');
-          } else drawSeq(s, true);
-          pump();
-        };
-        im.onerror = () => {
-          active--;
-          // nothing loaded and nothing left to try (wrong base/count): fall back to video
-          if (!s.ready && active === 0 && next >= order.length && s.frames === frames) {
-            releaseSeq(s); s.seqM = null; loadClip(s); return;
-          }
-          pump();
-        };
-        im.src = R(q.base + 's' + k + (q.ext || '.webp'));
-      }
-    };
-    pump();
-  }
-  // Draws the frame nearest to the scroll position. No blending between frames:
-  // where the camera moves fast two overlapped frames read as a double image.
-  // Smoothness comes from the eased scroll (s.cur) and from every frame being there.
-  function drawSeq(s, force) {
-    const f = s.frames; if (!f) return;
-    const n = f.length;
-    const want = Math.round(clamp(s.cur, 0, 1) * (n - 1));
-    let k = -1;
-    for (let d = 0; d < n; d++) {
-      if (want - d >= 0 && f[want - d]) { k = want - d; break; }
-      if (want + d < n && f[want + d]) { k = want + d; break; }
-    }
-    if (k < 0 || (k === s.drawn && !force)) return;
-    const fr = f[k];
-    s.ctx.drawImage(fr.im, fr.sx, fr.sy, fr.w, fr.h, 0, 0, s.canvas.width, s.canvas.height);
-    s.drawn = k;
-  }
-  function releaseSeq(s) {
-    if (!s.frames) return;
-    s.frames.forEach(fr => { if (fr && fr.im.src) fr.im.src = ''; });
-    s.frames = null;
-    if (s.canvas) { s.canvas.width = s.canvas.height = 0; s.canvas.remove(); }
-    s.canvas = s.ctx = null; s.seq = false;
-    s.loading = false; s.ready = false; s.hasClip = false;
-    s.el.classList.remove('has-clip');
-  }
-
   function read() {
     const y = window.scrollY || window.pageYOffset;
     const fade = CROSSFADE * vh;
@@ -331,7 +228,6 @@ function mountScrollWorld(container, config) {
     for (let i = 0; i < NSEG; i++) {
       const s = SEGMENTS[i];
       if (y > s.start - 1.6 * vh && y < s.end + 1.6 * vh) loadClip(s);
-      else if (s.frames && (y < s.start - 3 * vh || y > s.end + 3 * vh)) releaseSeq(s);
       const local = clamp((y - s.start) / (s.end - s.start), 0, 1);
       s.target = s.linger ? lingerEase(local, s.linger) : local;
       let outside = 0;
@@ -378,13 +274,6 @@ function mountScrollWorld(container, config) {
     const eps = isMobile() ? 0.02 : 0.008;   // coarser seek step on phones = fewer decodes
     for (let i = 0; i < NSEG; i++) {
       const s = SEGMENTS[i];
-      if (s.seq && s.ready) {
-        if (!s.visible && Math.abs(s.cur - s.target) < 0.002) continue;
-        s.cur += (s.target - s.cur) * (reduce ? 1 : 0.14);
-        if (Math.abs(s.target - s.cur) < 0.0005) s.cur = s.target;
-        drawSeq(s);
-        continue;
-      }
       if (!s.hasClip || !s.ready || !s.video) continue;
       // Never queue a seek while the decoder is still resolving the last one.
       // On phones a fast flick would otherwise pile up seeks and freeze the clip;
@@ -404,25 +293,18 @@ function mountScrollWorld(container, config) {
   // instant instead of showing a blank frame. `userReady` also makes freshly-loaded
   // clips prime themselves (see loadClip).
   let userReady = false;
-  // A clip counts as primed only once play() has actually resolved. In-app browsers
-  // (WKWebView) and iOS Low Power Mode refuse play() outside a user activation, and
-  // on touch screens only touchend / pointerup / click grant one (touchstart and
-  // pointerdown do not). So we keep listening and retry every clip not yet primed,
-  // including clips that finished loading after the first touch.
   function primeVideo(v) {
-    if (!isMobile() || !v || v._primed || v._priming) return;
-    v._priming = true;
-    const t0 = v.currentTime;   // play() moves the playhead: put it back where the scroll had it
-    const done = ok => { v._priming = false; if (ok) { v._primed = true; try { v.pause(); v.currentTime = t0; } catch (e) {} } };
-    try { const p = v.play(); if (p && p.then) p.then(() => done(true), () => done(false)); else done(true); }
-    catch (e) { done(false); }
+    if (!isMobile() || !v) return;
+    try { const p = v.play(); if (p && p.then) p.then(() => { try { v.pause(); } catch (e) {} }).catch(() => {}); }
+    catch (e) {}
   }
-  function onGesture() {
+  function onFirstGesture() {
+    if (userReady) return;
     userReady = true;
     SEGMENTS.forEach(s => primeVideo(s.video));
   }
-  ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'click'].forEach(ev =>
-    window.addEventListener(ev, onGesture, { passive: true }));
+  window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+  window.addEventListener('touchstart', onFirstGesture, { once: true, passive: true });
 
   // Particles are a per-frame cost we can't afford alongside video scrubbing on a phone.
   seedParticles(particles, reduce || coarse);

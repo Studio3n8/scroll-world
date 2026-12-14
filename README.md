@@ -57,8 +57,6 @@ cp -R scroll-world/skills/scroll-world ~/.codex/skills/    # Codex
 - The [Codex CLI](https://github.com/openai/codex) (optional) — if present, the scene
   stills can be generated through Codex's built-in `image_gen` (the same GPT Image
   model), billed to a ChatGPT subscription instead of Higgsfield credits.
-- MiniMax H3 (optional) — an API key with API credit, for the fixed-keyframe variant
-  (first + last frame, 2K or 768P). If the key lives in 1Password, the `op` CLI.
 - About the Monid default: verified 2026-07-25 — first/last-frame conditioning
   frame-locks, so it renders the full seamless chain; frames travel via Monid's
   free workspace file system. Pay-per-use with no subscription or monthly expiry
@@ -92,14 +90,19 @@ When invoked, the skill:
    Mobile opt-in renders a parallel portrait chain the same way, frame-locked against its
    own 9:16 renders.
 3. **Wires it up** — a config-driven scroll engine that plays the whole chain as one
-   flight, serving the portrait clips and posters automatically on phones, or frame
-   sequences on a canvas where phone video is unreliable (iOS in-app browsers), behind a
-   preloading screen.
+   flight, serving the portrait clips and posters automatically on phones.
 
-**Variant: fixed keyframes.** Instead of the chain, all keyframes are generated and
-approved first as a storyboard, then each leg is pinned between two of them (first +
-last frame), with no drafts. You see every scene before paying for video and the cost is
-exact; seams are near-identical rather than pixel-identical. The chain stays the default.
+## Second skill: `scroll-world-keyframes` (fixed keyframes, Italian)
+
+A separate skill, alongside the original and untouched `scroll-world`: all keyframes are
+generated and approved as a storyboard first, then each leg is rendered on its own between
+two keyframes (first + last frame), with no chain and no drafts. You approve every scene
+before paying for video and the cost is known up front; seams are near-identical instead
+of pixel-identical. It adds MiniMax H3 as a video model, and on phones plays the flight as
+frame sequences on a canvas behind a preloading screen (iOS in-app browsers start video
+only after a tap and stall when several clips decode at once). Written in Italian, from
+the SPW95 «Il tracciato» build. Open items to check on the next build:
+`docs/punti-aperti-scroll-world-keyframes.md`.
 
 ## What's in the skill
 
