@@ -30,7 +30,7 @@ ma non identica, e una dissolvenza breve la copre.
 | Costo | stimato, con bozza + finale | noto in anticipo: tratti × secondi × tariffa, rifacimenti a parte |
 | Giunture | identiche al pixel | circa 1 % di scarto medio su SPW95, invisibile allo scroll |
 | Ordine | in sequenza | tratti indipendenti, uno si rifà senza toccare gli altri |
-| Camera | tutti gli stili di `scroll-world` | solo volo in avanti continuo (o isometrica bloccata), niente «isole» con passaggi |
+| Camera | tutti gli stili di `scroll-world` | solo volo in avanti continuo (anche con un unico angolo fisso per tutto il volo), niente «isole» con passaggi |
 
 Se l'utente ha chiesto il volo a «isole» (architettura B di `scroll-world`, tuffi più
 passaggi aerei), questa variante non lo fa: diglielo e chiedi conferma prima di partire.
@@ -93,10 +93,12 @@ Niente bozze: ogni tratto è già il finale. Il momento per cambiare idea è lo 
 ## Passo 2 — Keyframe e storyboard
 
 1. **K0**: può essere un'immagine che esiste già (la hero del prodotto). Prima pulisci le
-   scritte che non devono animarsi.
+   scritte che non devono animarsi, poi portala in PNG alla dimensione degli altri
+   keyframe (§1).
 2. **K1…KN**: stesso generatore, stesso preambolo, stesso formato 16:9 e stessa dimensione
    per tutti (su SPW95 1672×941 da Codex). Genera ognuno usando come riferimento di stile
-   un keyframe già approvato. Comando: `references/pipeline.md` §1.
+   un keyframe già approvato: con la procedura Codex dell'utente se ce l'ha, altrimenti con
+   il comando di `references/pipeline.md` §1. Prima prepara le variabili (§0).
 3. **Ogni keyframe è uno stato di arrivo**: il tratto che ci arriva e quello che ne parte
    ci devono passare in avanti. La composizione deve lasciare spazio a «cosa c'è dopo»
    (una linea, un sentiero, un'apertura che prosegue).
@@ -113,7 +115,7 @@ Tratto *i* = primo fotogramma K(i−1), ultimo fotogramma K(i).
 
 - **Prompt**: le due clausole di continuità, parola per parola, e in mezzo un solo
   movimento di camera che porta dal primo stato all'ultimo (`references/prompts.md`). Con
-  H3 si usa il suo formato FL2VA. Mai una camera che arretra (`Pull Out`): alla giuntura
+  H3 si usa il suo formato per primo e ultimo fotogramma (FL2VA, dalla guida ufficiale). Mai una camera che arretra (`Pull Out`): alla giuntura
   sembrerebbe un riavvolgimento.
 - **Audio spento**: H3 ha `generate_audio` attivo per default, va mandato `false`.
 - **Uno alla volta se la chiave passa da 1Password**: `op run` può chiedere Touch ID a ogni
@@ -123,8 +125,9 @@ Tratto *i* = primo fotogramma K(i−1), ultimo fotogramma K(i).
 - **Mai rilanciare un tratto già inviato**: se lo script si interrompe dopo l'invio,
   riprendi il task con `--task <id>` (§2). Un nuovo invio paga di nuovo.
 - **Scarica subito il video**: gli URL scadono.
-- Script H3 completo: `references/pipeline.md` §2. Per Seedance: le funzioni Monid della
-  skill `scroll-world` (`pipeline.md` §7), con `last_frame`.
+- Script H3 completo: `references/pipeline.md` §2a. Per Seedance: l'adattatore di §2b,
+  che usa le funzioni Monid della skill originale.
+- Con la catena 9:16 si generano anche i tratti verticali, dai keyframe verticali.
 
 ---
 
@@ -152,13 +155,11 @@ primo fotogramma di ogni clip in webp. Comandi in §4.
 
 ## Passo 6 — Telefono: sequenze di immagini
 
-**Perché non i video.** Su iPhone, con più video comandati dallo scroll nella stessa
-pagina:
-- nell'app Claude un video parte solo dopo un tocco vero sullo schermo (osservato su SPW95;
-  le altre app con browser interno, come Instagram, e il risparmio energetico dovrebbero
-  comportarsi allo stesso modo);
-- iOS limita quanti video decodifica insieme: su SPW95 i primi tratti andavano e gli
-  ultimi due si bloccavano.
+**Perché non i video.** Su SPW95, con cinque video comandati dallo scroll:
+- nell'app Claude su iPhone un video partiva solo dopo un tocco vero sullo schermo;
+- su iPhone i primi tratti andavano e gli ultimi due si bloccavano.
+Con le sequenze di immagini e il precaricamento la pagina ha funzionato su iPhone in
+Safari.
 
 **Cosa si fa** (§5):
 1. **Sorgente verticale**: le clip della catena 9:16, oppure il ritaglio panoramico
@@ -178,36 +179,47 @@ pagina:
 
 ## Passo 7 — Montare la pagina
 
-Parti da `references/index-template.html` con `references/scrub-engine.js`:
+Copia `references/index-template.html` (rinominalo `index.html`) e
+`references/scrub-engine.js` nella cartella del sito, accanto ad `assets/`. La pagina
+carica i file con `fetch`, quindi va servita via HTTP, non aperta come file:
+`python3 -m http.server 8000` dalla cartella del sito.
 
 - **Una sezione per tratto**, `connectors: []`, `crossfade: 0.04`. Per ogni sezione:
   `clip`, `still`, `clipMobile`, `stillMobile`, `seqMobile`, testi. Ritmo: `linger` 0.2–0.25
   sulle scene di passaggio, `scroll` più alto sull'arrivo (SPW95: 1.8).
 - **Schermata di caricamento**: scarica prima tutto (clip su desktop, fogli sul telefono),
   tre file alla volta nell'ordine del volo, mostra l'avanzamento, poi monta il volo. Dopo
-  9 s compare «Entra subito»: i download si fermano e il resto arriva su richiesta. Su
+  9 s compare «Entra subito»: non partono altri download e il resto arriva su richiesta. Su
   SPW95 l'avanzamento era la linea del marchio che si disegna, con la percentuale.
-  Precarica tutto solo fino a circa 40 MB; oltre, solo i primi 2–3 tratti.
+  Precarica tutto solo fino a circa 40 MB; oltre, metti `PRELOAD_SECTIONS` a 2 o 3 nella
+  pagina (precarica solo i primi tratti).
 - **Avvio dal nero**: dopo il caricamento la prima scena sale dal nero. Pensato per pagine
   a fondo scuro; su fondo chiaro decidi con l'utente.
 - **Testi sul telefono**: solo la headline, più piccola. Etichetta, riga e tag restano su
   desktop.
-- Tema: variabili CSS `--sw-*` (vedi l'intestazione del motore).
+- Tema: variabili CSS `--sw-*` (vedi l'intestazione del motore). La pagina di partenza è
+  scura e ha già le regole che tengono leggibili pulsanti, menu ed etichette; se cambi i
+  colori, controlla che i pulsanti restino leggibili.
 
 ---
 
 ## Passo 8 — Verifiche (prima di dire che è finito)
 
+Con Playwright (o un browser senza interfaccia) sulla pagina servita in HTTP:
+
 1. **Giunture sulla pagina**: schermate subito prima e subito dopo ogni giuntura, non a
    metà scena. Console senza errori.
 2. **Desktop**: 1440×900, lo scroll muove la clip, nessuna scena ferma.
-3. **Telefono emulato**: 390×844, CPU rallentata 4–6×, scroll veloce fino all'ultima scena.
+3. **Telefono emulato**: 390×844 con tocco, CPU rallentata 4–6× (in Chromium:
+   `Emulation.setCPUThrottlingRate` via CDP), scroll veloce fino all'ultima scena, nessuno
+   scorrimento orizzontale.
    Controlla che usi il canvas (non il video), che non ci siano immagini doppie e che,
    tornando su, le scene rilasciate si ridisegnino.
 4. **Movimento ridotto** (`prefers-reduced-motion`): solo immagini ferme, la schermata di
    caricamento salta subito alla pagina.
-5. **iPhone vero**: chiedi all'utente di scorrere fino all'ultima scena in Safari **e**
-   nell'app da cui il link verrà aperto (l'app Claude per un'anteprima privata). Su SPW95
+5. **iPhone vero**: pubblica un'anteprima raggiungibile dal telefono (artifact privato o
+   anteprima del deploy) e chiedi all'utente di scorrere fino all'ultima scena in Safari
+   **e** nell'app da cui il link verrà aperto (l'app Claude per un'anteprima privata). Su SPW95
    il telefono emulato funzionava, quello vero no: questa prova non si salta.
 6. **Resoconto**: costo per tratto e totale, scarti delle giunture, peso desktop e
    telefono, e se sul telefono c'è la catena 9:16 o il ritaglio.
@@ -216,11 +228,11 @@ Parti da `references/index-template.html` con `references/scrub-engine.js`:
 
 ## Errori noti
 
-- **Il video sul telefono parte solo dopo un tocco** (app con browser interno) → valgono
+- **Il video sul telefono parte solo dopo un tocco** (visto nell'app Claude) → valgono
   solo touchend, pointerup e click, non touchstart. Il motore riprova a ogni tocco, ma per
   un volo intero usa le sequenze di immagini.
-- **Gli ultimi tratti si bloccano sul telefono** → limite dei video decodificati insieme.
-  Sequenze di immagini più precaricamento.
+- **Gli ultimi tratti si bloccano sul telefono** → sequenze di immagini più
+  precaricamento.
 - **Scritte doppie nello scroll veloce** → c'era una dissolvenza tra fotogrammi. Un
   fotogramma alla volta.
 - **La giuntura scatta** → un tratto è arrivato vicino al keyframe ma non sopra: rifai

@@ -1,48 +1,68 @@
 # Pipeline: comandi e script
 
-Variabili usate sotto (adattale):
+## 0. Variabili
+
+Ogni chiamata della shell ricomincia da zero, quindi le variabili si salvano in un file e
+ogni comando o script sotto comincia con `source`:
 
 ```bash
-WORK=/tmp/sw-kf          # cartella di lavoro: keyframe, prompt, sorgenti, fotogrammi
-ASSETS=./assets          # cartella letta dalla pagina
-mkdir -p "$WORK" "$ASSETS/vid" "$ASSETS/seq"
-N=5                      # numero di tratti: keyframe k0 … k$N, tratti t1 … t$N
+mkdir -p /tmp/sw-kf
+cat > /tmp/sw-kf/vars.sh <<'EOF'
+WORK=/tmp/sw-kf            # keyframe, prompt, sorgenti, fotogrammi
+ASSETS=$PWD/assets         # cartella letta dalla pagina (lancia dalla cartella del sito)
+N=5                        # tratti: keyframe k0 … k$N, tratti t1 … t$N
+EOF
 ```
 
+In ogni blocco: `source /tmp/sw-kf/vars.sh; : "${WORK:?}" "${ASSETS:?}" "${N:?}"; mkdir -p "$ASSETS/vid" "$ASSETS/seq"`.
 Gli script con array vanno in un file `#!/bin/bash` lanciato con `bash`: in zsh gli array
 partono da 1 e i valori slittano.
 
+Nomi dei file: `k<i>.txt` = preambolo + descrizione del keyframe, `k<i>.png` = keyframe,
+`t<i>.txt` = prompt del tratto, `t<i>.mp4` = tratto. Versione verticale (catena 9:16):
+`kv<i>.png`, `tv<i>.txt`, `tv<i>.mp4`.
+
 ## 1. Keyframe e storyboard
 
-Stesso preambolo di stile, stesso generatore, stesso formato 16:9 per tutti.
-
-**Codex** (abbonamento ChatGPT; il generatore è `image_gen`). Un keyframe con un vicino
-già approvato come riferimento di stile; il prompt va prima di `-i`, e `< /dev/null` serve
-quando se ne lanciano più di uno in parallelo:
+**K0 da un'immagine esistente**: portala in PNG alla stessa dimensione degli altri
+keyframe (qui 1672×941, il formato restituito da Codex per il 16:9 su SPW95):
 
 ```bash
-gen_kf() { # indice  riferimento.png
-  codex exec -C "$WORK" -s workspace-write --skip-git-repo-check \
-    'Use the image generation tool ($imagegen) to generate: '"$(cat "$WORK/k$1.txt")"' Wide 16:9 landscape, high resolution. Match the style, light and palette of the reference image exactly. Save it as ./k'"$1"'.png. Do not do anything else.' \
-    -i "$2" < /dev/null
-}
-gen_kf 1 "$WORK/k0.png"     # poi gen_kf 2 "$WORK/k1.png", …
+ffmpeg -v error -y -i hero-originale.jpg \
+  -vf "scale=1672:941:force_original_aspect_ratio=increase,crop=1672:941" "$WORK/k0.png"
 ```
 
-Se l'utente ha installata la sua skill per le immagini con Codex, usa quella. Controlla le
-dimensioni (`ffprobe` o PIL): tutti i keyframe devono avere la stessa, e il rapporto deve
-essere 16:9 (SPW95: 1672×941).
+**K1…KN**: con la procedura Codex dell'utente, se ce l'ha (skill per le immagini con
+Codex), passando il prompt `k<i>.txt` e un keyframe approvato come riferimento di stile.
+Altrimenti con `codex exec` (prompt prima di `-i`; `< /dev/null` se ne lanci più di uno):
 
-**Foglio da approvare** (adatta `tile` al numero di keyframe; 6 keyframe = 3×2):
+```bash
+gen_kf() { # indice  riferimento.png  formato ("Wide 16:9 landscape" | "Tall 9:16 portrait")  prefisso (k | kv)
+  codex exec -C "$WORK" -s workspace-write --skip-git-repo-check \
+    'Use the image generation tool ($imagegen) to generate: '"$(cat "$WORK/k$1.txt")"' '"$3"', high resolution. Match the style, light and palette of the reference image exactly. Save it as ./'"$4$1"'.png. Do not do anything else.' \
+    -i "$2" < /dev/null
+}
+gen_kf 1 "$WORK/k0.png" "Wide 16:9 landscape" k      # poi 2 con k1 come riferimento, …
+```
+
+Controlla che tutti i keyframe abbiano la stessa dimensione (`ffprobe` o PIL); se uno è
+diverso, portalo alla stessa con il comando di K0.
+
+**Foglio da approvare** (`tile` = colonne×righe per il numero di keyframe; 6 = 3×2):
 
 ```bash
 ffmpeg -v error -y -i "$WORK/k%d.png" -vf "scale=640:-2,tile=3x2:padding=8:color=black" \
   -frames:v 1 "$WORK/storyboard.jpg"
 ```
 
-## 2. Tratti con MiniMax H3
+Catena 9:16: stessi prompt con `"Tall 9:16 portrait"` e prefisso `kv` (K0 verticale con
+`scale=941:1672…crop=941:1672`), e un secondo foglio da approvare.
 
-Dati verificati sulla documentazione MiniMax il 14/12/2026:
+## 2. Tratti
+
+### 2a. MiniMax H3
+
+Dati dalla documentazione MiniMax (guida, riferimento API e prezzi, letti il 14/12/2026):
 
 | Campo | Valore |
 |---|---|
@@ -55,19 +75,19 @@ Dati verificati sulla documentazione MiniMax il 14/12/2026:
 | immagini | data URI base64 o URL pubblico; lato 256–5760 px, rapporto 0,4–2,5, max 30 MB; corpo max 64 MB; le prime 5 immagini per task sono gratis |
 | stati | `queued`, `running`, `succeeded`, `failed`, `cancelled`; video in `task.content.url` |
 
-Non esiste `prompt_optimizer` per H3. I task si possono interrogare per 7 giorni.
-
 `.env` contiene solo il riferimento, per esempio
-`MINIMAX_API_KEY=op://<cassaforte>/<elemento>/credential`. Lancio:
-`op run --env-file=.env -- python3 gen_leg_h3.py <prompt.txt> <primo.png> <ultimo.png> <secondi> <uscita.mp4> 2K`.
-Se si interrompe dopo la riga `task …`, riprendi con lo stesso comando più `--task <id>`:
-un nuovo invio paga di nuovo.
+`MINIMAX_API_KEY=op://<cassaforte>/<elemento>/credential`.
+
+Regola sul pagamento: l'invio (POST) è l'unica chiamata che costa e non si ripete mai.
+Lo script stampa subito il `task_id`; se poi si interrompe, si riprende con `--task <id>`.
+Se l'invio stesso finisce con un errore di rete, l'esito è incerto: **non rilanciare**,
+controlla i task nella console MiniMax.
 
 ```python
 #!/usr/bin/env python3
 # gen_leg_h3.py  <prompt.txt> <primo.png> <ultimo.png> <secondi> <uscita.mp4> [2K|768P] [--task ID]
 # La chiave resta solo nell'header Authorization: mai stamparla né scriverla nei log.
-import base64, json, os, sys, time, urllib.error, urllib.request
+import base64, http.client, json, mimetypes, os, sys, time, urllib.error, urllib.request
 args = sys.argv[1:]
 tid = None
 if "--task" in args:
@@ -76,7 +96,9 @@ prompt, first, last, secs, out = args[:5]
 res = args[5] if len(args) > 5 else "2K"
 API = "https://api.minimax.io"
 H = {"Authorization": "Bearer " + os.environ["MINIMAX_API_KEY"], "Content-Type": "application/json"}
-def uri(p): return "data:image/png;base64," + base64.b64encode(open(p, "rb").read()).decode()
+def uri(p):
+    mt = mimetypes.guess_type(p)[0] or "image/png"
+    return f"data:{mt};base64," + base64.b64encode(open(p, "rb").read()).decode()
 def call(method, path, body=None):
     req = urllib.request.Request(API + path, method=method, headers=H,
                                  data=json.dumps(body).encode() if body else None)
@@ -86,31 +108,60 @@ if tid is None:
             "content": [{"type": "text", "text": open(prompt).read()},
                         {"type": "image_url", "image_url": {"url": uri(first)}, "role": "first_frame"},
                         {"type": "image_url", "image_url": {"url": uri(last)}, "role": "last_frame"}]}
-    try: resp = call("POST", "/v2/video_generation", body)   # l'unica chiamata a pagamento: mai ripetuta
-    except urllib.error.HTTPError as e: sys.exit(f"HTTP {e.code}: {e.read()[:400]!r}")
+    try: resp = call("POST", "/v2/video_generation", body)
+    except urllib.error.HTTPError as e: sys.exit(f"rifiutato, HTTP {e.code}: {e.read()[:400]!r}")
+    except (OSError, http.client.HTTPException) as e:
+        sys.exit(f"invio dall'esito incerto ({type(e).__name__}): NON rilanciare, controlla i task nella console MiniMax")
     tid = resp.get("task_id")
     if not tid: sys.exit("nessun task_id: " + json.dumps(resp)[:400])   # contiene il codice d'errore
 print("task", tid, "(riprendi con --task", tid + ")", flush=True)
+fails = 0
 while True:
-    try: t = call("GET", f"/v2/query/video_generation/{tid}")["task"]
-    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as e:
-        print("errore di lettura, riprovo:", type(e).__name__, flush=True); time.sleep(20); continue
-    if t["status"] in ("succeeded", "failed", "cancelled"): break
-    time.sleep(10)
+    try:
+        r = call("GET", f"/v2/query/video_generation/{tid}"); t = r["task"]; fails = 0
+    except urllib.error.HTTPError as e:
+        if e.code != 429 and 400 <= e.code < 500: sys.exit(f"HTTP {e.code}: {e.read()[:400]!r}")
+        fails += 1; err = f"HTTP {e.code}"
+    except KeyError:
+        sys.exit("risposta senza task: " + json.dumps(r)[:400])
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        fails += 1; err = type(e).__name__
+    else:
+        if t["status"] in ("succeeded", "failed", "cancelled"): break
+        time.sleep(10); continue
+    if fails >= 15: sys.exit(f"{tid}: troppi errori di lettura ({err}); riprendi più tardi con --task {tid}")
+    print("errore di lettura, riprovo:", err, flush=True); time.sleep(20)
 if t["status"] != "succeeded": sys.exit(f"{tid} {t['status']}: {json.dumps(t)[:400]}")
 urllib.request.urlretrieve(t["content"]["url"], out)
 print("ok", out, "secondi fatturati:", t.get("usage", {}).get("output_seconds"))
 ```
 
-Un tratto alla volta, avvisando l'utente se `op run` chiede Touch ID:
+Salva lo script come `$WORK/gen_leg_h3.py`. Un tratto alla volta, avvisando l'utente se
+`op run` chiede Touch ID:
 
 ```bash
-op run --env-file=.env -- python3 gen_leg_h3.py "$WORK/t1.txt" "$WORK/k0.png" "$WORK/k1.png" 6 "$WORK/t1.mp4" 2K
+source /tmp/sw-kf/vars.sh
+op run --env-file=.env -- python3 "$WORK/gen_leg_h3.py" "$WORK/t1.txt" "$WORK/k0.png" "$WORK/k1.png" 6 "$WORK/t1.mp4" 2K
 ```
 
-**Con Seedance 2.0** si usano le funzioni Monid della skill `scroll-world`
-(`references/pipeline.md` §7, `gen_conn_monid`): primo fotogramma = K(i−1), ultimo = K(i),
-`ratio` esplicito.
+Catena 9:16: `tv<i>.txt`, `kv<i-1>.png`, `kv<i>.png` → `tv<i>.mp4`.
+
+### 2b. Seedance 2.0 via Monid
+
+Usa le funzioni `monid_frame_url`, `monid_wait` e `gen_conn_monid` della skill originale
+(`skills/scroll-world/references/pipeline.md` §7): incollale nello stesso script, poi
+questo adattatore. `gen_conn_monid` legge `conn_<i>.txt`, scrive `conn_<i>.mp4` e ha
+`ratio:"16:9"` scritto dentro: per la catena 9:16 cambia quel valore in `"9:16"`.
+
+```bash
+VRES=1080p                       # 1080p | 720p | 480p
+gen_leg_monid() { # indice secondi
+  cp "$WORK/t$1.txt" "$WORK/conn_$1.txt"
+  CONN_DUR=$2 gen_conn_monid "$1" "$WORK/k$(($1-1)).png" "$WORK/k$1.png" \
+    && mv "$WORK/conn_$1.mp4" "$WORK/t$1.mp4"
+}
+gen_leg_monid 1 6
+```
 
 ## 3. Controllo delle giunture
 
@@ -119,6 +170,7 @@ assoluto in percentuale:
 
 ```bash
 #!/bin/bash
+source /tmp/sw-kf/vars.sh; : "${WORK:?}" "${N:?}"
 for i in $(seq 1 $((N-1))); do j=$((i+1))
   ffmpeg -v error -y -sseof -0.15 -i "$WORK/t$i.mp4" -update 1 "$WORK/t${i}_ultimo.png"
   ffmpeg -v error -y -i "$WORK/t$j.mp4" -frames:v 1 "$WORK/t${j}_primo.png"
@@ -139,6 +191,7 @@ composizione, poi il numero; sopra il 3 % mostra la coppia all'utente.
 ## 4. Codifica desktop
 
 ```bash
+source /tmp/sw-kf/vars.sh; : "${WORK:?}" "${ASSETS:?}" "${N:?}"; mkdir -p "$ASSETS/vid"
 enc() { ffmpeg -v error -y -i "$1" -an -vf "scale='min(1920,iw)':-2,unsharp=5:5:0.8:5:5:0.0" \
   -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p \
   -g 8 -keyint_min 8 -sc_threshold 0 -movflags +faststart "$2"; echo "enc $2 $(du -h "$2"|cut -f1)"; }
@@ -152,8 +205,19 @@ done
 
 ### 5a. Sorgente verticale
 
-**Catena 9:16** (consigliata): keyframe verticali e tratti 9:16 generati come sopra, poi
-`scale=720:1280`, `-g 4`, crf 23.
+**Catena 9:16** (consigliata): codifica i tratti verticali e il loro poster.
+
+```bash
+source /tmp/sw-kf/vars.sh
+for i in $(seq 1 $N); do
+  ffmpeg -v error -y -i "$WORK/tv$i.mp4" -an -vf "scale=720:1280:flags=lanczos" \
+    -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -g 4 -keyint_min 4 -sc_threshold 0 \
+    -movflags +faststart "$ASSETS/vid/t$i-m.mp4"
+  ffmpeg -v error -y -i "$ASSETS/vid/t$i-m.mp4" -frames:v 1 -c:v libwebp -quality 78 "$ASSETS/t$i-m.webp"
+done
+```
+
+Il controllo delle giunture (§3) va fatto anche sui `tv*`.
 
 **Ritaglio panoramico** (solo con l'ok dell'utente): una striscia 9:16 che si sposta
 dentro il 16:9 seguendo il soggetto. `A` e `B` sono la posizione di partenza e di arrivo di
@@ -163,6 +227,7 @@ SPW95 (l'elemento 0 è un segnaposto):
 
 ```bash
 #!/bin/bash
+source /tmp/sw-kf/vars.sh; : "${WORK:?}" "${ASSETS:?}"
 A=(0 0.94 0.50 0.50 0.55 0.60); B=(0 0.50 0.50 0.55 0.60 0.91)
 for i in 1 2 3 4 5; do
   D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/t$i.mp4")
@@ -174,8 +239,8 @@ for i in 1 2 3 4 5; do
 done
 ```
 
-Prima di codificare, controlla a occhio un fotogramma all'inizio, a metà e alla fine di
-ogni tratto: il soggetto deve stare nella striscia.
+Prima di codificare, guarda un fotogramma all'inizio, a metà e alla fine di ogni tratto:
+il soggetto deve stare nella striscia.
 
 ### 5b. Fogli di fotogrammi
 
@@ -184,8 +249,9 @@ foglio `s<k>.webp` contiene i fotogrammi da `k*10` a `k*10+9`; l'ultimo può ess
 incompleto.
 
 ```bash
+source /tmp/sw-kf/vars.sh; : "${ASSETS:?}" "${N:?}"
 for i in $(seq 1 $N); do
-  mkdir -p "$ASSETS/seq/t$i"
+  mkdir -p "$ASSETS/seq/t$i"; rm -f "$ASSETS/seq/t$i"/s*.webp
   ffmpeg -v error -y -i "$ASSETS/vid/t$i-m.mp4" \
     -vf "scale=540:960:flags=lanczos,tile=5x2" -c:v libwebp -quality 72 \
     -start_number 0 "$ASSETS/seq/t$i/s%d.webp"

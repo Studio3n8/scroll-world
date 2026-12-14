@@ -40,7 +40,7 @@ Le due clausole di continuità vanno parola per parola: fanno sì che ogni tratt
 arrivi con lo stesso movimento lento in avanti, così alle giunture la velocità non cambia.
 
 ```
-The shot begins already drifting slowly forward. [MOVIMENTO] The shot ends by settling into a slow, steady forward drift. One continuous take, no cuts, no camera reversal, no text.
+The shot begins already drifting slowly forward. [MOVIMENTO] The shot ends by settling into a slow, steady forward drift. One continuous take, no cuts, no camera reversal, no on-screen text.
 ```
 
 `[MOVIMENTO]` = una frase, un solo movimento principale, che porta dallo stato del primo

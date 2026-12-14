@@ -13,6 +13,14 @@
       --sw-ink-soft: #A3A9B4;
       --sw-accent: #FF0055;      /* ogni sezione lo sovrascrive con il suo `accent` */
     }
+    /* Tema scuro: i pulsanti e le etichette del motore usano --sw-ink come sfondo,
+       che qui è chiaro. Queste regole (fuori da @layer) li rimettono leggibili. */
+    .sw-root .sw-topcta, .sw-root .sw-btn--primary { background: var(--sw-accent); color: var(--sw-bg); }
+    .sw-root .sw-btn--ghost { color: var(--sw-ink); border-color: color-mix(in srgb, var(--sw-ink) 30%, transparent); background: transparent; }
+    .sw-root .sw-route__label { background: #131519; color: var(--sw-ink); border-color: #262A33; }
+    .sw-root .sw-nav { background: color-mix(in srgb, #131519 82%, transparent); border: 1px solid #262A33; backdrop-filter: blur(8px); }
+    .sw-root .sw-nav__item { color: var(--sw-ink-soft); }
+    .sw-root .sw-nav__item:hover, .sw-root .sw-nav__item.is-active { color: var(--sw-ink); background: color-mix(in srgb, #fff 8%, transparent); }
     /* Phone copy: headline only, smaller — eyebrow/body/tags crowd a portrait frame. */
     @media (max-width: 860px), (hover: none) and (pointer: coarse) {
       .sw-root .sw-copy__eyebrow, .sw-root .sw-copy__body,
@@ -46,6 +54,7 @@
   </div>
   <div id="top"></div>
   <div id="world"></div>
+  <section id="cta" style="min-height:60vh;padding:64px 24px">Contenuto dopo il volo: modulo, scheda, informativa.</section>
 
   <script src="scrub-engine.js"></script>
   <script>
@@ -53,7 +62,7 @@
     // download list from it; `resolve` is added at mount time.
     window.__swConfig = {
       brand: { name: 'BRAND', href: '#top' },
-      cta: { label: 'Prenota', href: '#cta' },
+      cta: { label: 'Prenota', href: '#cta' },   // #cta = l'ancora del modulo sotto il volo
       hint: 'Scorri',
       atmosphere: false,
       diveScroll: 1.5,
@@ -87,14 +96,17 @@
     // Desktop preloads clips + connectors; phones preload the frame sheets (seqMobile)
     // or the -m clips. The list comes from __swConfig, so it can't drift from it.
     // After 9 s an "Entra subito" button lets slow connections in: downloads stop and the
-    // engine fetches whatever is missing on demand. Preload everything only up to
-    // ~40 MB; for heavier films keep the first 2-3 entries of `urls` (SKILL.md, Passo 7).
+    // engine fetches whatever is missing on demand (fetches already running finish).
+    // Preload everything only up to ~40 MB; for heavier films set PRELOAD_SECTIONS to
+    // 2 or 3 (SKILL.md, Passo 7).
+    const PRELOAD_SECTIONS = Infinity;
     {
       const C = window.__swConfig;
       const mobile = matchMedia('(hover: none) and (pointer: coarse)').matches || matchMedia('(max-width: 860px)').matches;
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const urls = [];
       if (!reduce) (C.sections || []).forEach((s, i) => {
+        if (i >= PRELOAD_SECTIONS) return;
         const q = s.seqMobile;
         if (mobile && q) {
           const per = q.per || 10;

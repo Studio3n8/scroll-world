@@ -99,8 +99,8 @@ generated and approved as a storyboard first, then each leg is rendered on its o
 two keyframes (first + last frame), with no chain and no drafts. You approve every scene
 before paying for video and the cost is known up front; seams are near-identical instead
 of pixel-identical. It adds MiniMax H3 as a video model, and on phones plays the flight as
-frame sequences on a canvas behind a preloading screen (iOS in-app browsers start video
-only after a tap and stall when several clips decode at once). Written in Italian, from
+frame sequences on a canvas behind a preloading screen (on SPW95, video started only after
+a tap in the Claude app on iPhone, and the last two of five clips froze). Written in Italian, from
 the SPW95 «Il tracciato» build. Open items to check on the next build:
 `docs/punti-aperti-scroll-world-keyframes.md`.
 
@@ -115,6 +115,16 @@ skills/scroll-world/
     ├── scrub-engine.js         portable, config-driven scrub engine (blob-seek, lazy load, seam crossfade)
     ├── index-template.html     a minimal standalone page that mounts the engine
     └── knockout.py             background knockout for floating scenes
+```
+
+```
+skills/scroll-world-keyframes/   second skill (Italian): fixed keyframes
+├── SKILL.md                    the procedure, step by step
+└── references/
+    ├── pipeline.md             keyframes, MiniMax H3 / Seedance legs, seam check, encodes, phone sheets
+    ├── prompts.md              style preamble, keyframe and leg prompts (generic + H3)
+    ├── scrub-engine.js         the engine + seqMobile frame sequences, resolve, tap priming
+    └── index-template.html     dark page with loader, fade from black, phone headline
 ```
 
 ## Notes

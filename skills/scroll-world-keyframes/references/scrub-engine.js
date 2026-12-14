@@ -35,9 +35,8 @@
        seqMobile: { base: 'assets/seq/t1/', count: 158, per: 10, cols: 5, ext: '.webp' }
      On phones a section with `seqMobile` plays from still frames drawn on a <canvas>
      instead of a <video>: no autoplay/tap rules (the Claude app's iOS webview refused
-     play() without a real tap; other in-app browsers and Low Power Mode are expected to
-     do the same) and no limit on concurrent decoders (the later clips of a 5-clip chain
-     froze on an iPhone). If no sheet loads, the section falls back to its video. Frames come packed in sheets:
+     play() without a real tap) and no video decoding at all (the last two clips of a
+     5-clip chain froze on an iPhone). If no sheet loads, the section falls back to its video. Frames come packed in sheets:
      base + 's<k>.webp' holds frames k*per … k*per+per-1, `cols` per row, left to right,
      top to bottom (pipeline.md §5b builds them). Every frame is shipped and drawn one at
      a time, never blended — blending two frames on a fast camera move reads as a ghost
@@ -404,10 +403,9 @@ function mountScrollWorld(container, config) {
   // instant instead of showing a blank frame. `userReady` also makes freshly-loaded
   // clips prime themselves (see loadClip).
   let userReady = false;
-  // A clip counts as primed only once play() has actually resolved. In-app browsers
-  // (WKWebView) and iOS Low Power Mode refuse play() outside a user activation, and
-  // on touch screens only touchend / pointerup / click grant one (touchstart and
-  // pointerdown do not). So we keep listening and retry every clip not yet primed,
+  // A clip counts as primed only once play() has actually resolved. The Claude app's
+  // iOS webview refused play() outside a user activation, and on touch screens only
+  // touchend / pointerup / click grant one (touchstart and pointerdown do not). So we keep listening and retry every clip not yet primed,
   // including clips that finished loading after the first touch.
   function primeVideo(v) {
     if (!isMobile() || !v || v._primed || v._priming) return;
